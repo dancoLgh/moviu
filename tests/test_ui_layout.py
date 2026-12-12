@@ -64,6 +64,18 @@ class ConfigurationLayoutTests(DesktopWindowTestCase):
                     self.assertEqual(actions.count("Habilitar acceso en la red local"), 1)
                     self.assertEqual(actions.count("Abrir portal de instalación"), 1)
 
+    def test_help_links_to_public_examples_without_sending_local_settings(self):
+        app = self.make_app("advanced")
+        app.nav_buttons["help"].invoke()
+        app.root.update()
+        examples = next(
+            widget for widget in descendants(app.pages["help"])
+            if isinstance(widget, ttk.Button) and widget.cget("text") == "Ver ejemplos de impresión"
+        )
+        with patch("moviu_server.app.webbrowser.open") as browser:
+            examples.invoke()
+        browser.assert_called_once_with("https://dancolgh.github.io/moviu/#desarrolladores")
+
     def test_copy_api_url_uses_the_address_shown_on_home(self):
         app = self.make_app("advanced")
         app.full_url_var.set("https://192.168.1.20:9000")

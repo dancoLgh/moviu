@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/license-MIT-32c36c?style=flat-square)](LICENSE)
 [![Vibe coded](https://img.shields.io/badge/built%20with-100%25%20vibe%20coding-7c8cff?style=flat-square)](#100-vibe-coding)
 
-Moviu Print Server conecta aplicaciones web con impresoras locales o de red mediante una API HTTPS sencilla. Recibe HTML, imagenes, PDF, ESC/POS o ZPL y los dirige a impresoras termicas, impresoras del sistema o equipos de etiquetas.
+Moviu Print Server conecta aplicaciones web con impresoras locales o de red mediante una API HTTPS. Imprime tickets, documentos, códigos y etiquetas desde Windows o Linux.
 
 [Conocer Moviu](https://dancolgh.github.io/moviu/) · [Descargar](https://github.com/dancoLgh/moviu/releases/latest) · [Integrar la API](docs/API_INTEGRACION.md) · [Ver cambios](CHANGELOG.md)
 
@@ -80,25 +80,32 @@ En **Modo fácil** puedes iniciar o detener el servidor, copiar la IP con o sin 
 | **Impresoras** | Configurar el destino, el papel, el corte y el puente USB. |
 | **Conexión** | Configurar la red, la API key, los certificados y el firewall. |
 | **Configuración** | Elegir la vista inicial y el tema, repetir el asistente de plantillas y buscar actualizaciones. |
-| **Ayuda** | Consultar cómo conectar una impresora y preparar los equipos cliente. |
+| **Ayuda** | Conectar una impresora, preparar los equipos cliente y abrir ejemplos de impresión. |
 
 El botón **Modo fácil** permite volver. Para guardar la vista inicial, ve a **Configuración → Inicio → Al abrir Moviu**. Odoo y ChePos abren el modo fácil. Las instalaciones anteriores conservan el modo avanzado al actualizar.
 
 La aplicación y la [web de Moviu](https://dancolgh.github.io/moviu/) siguen el tema del sistema por defecto. Elige **Claro** u **Oscuro** en la barra superior para fijar el tema y **Sistema** para volver al cambio automático. La aplicación y cada navegador recuerdan su elección por separado.
 
-## Modos de impresion
+## Modos de impresión
 
 | Modo | Uso principal | Destino |
 |---|---|---|
-| `html` | Tickets y comprobantes desde HTML | Termica ESC/POS |
-| `image` | Logos, codigos y composiciones graficas | Termica ESC/POS |
-| `pdf` | Documentos y hojas de cualquier tamano | Local o red |
-| `raw` | Bytes ESC/POS en hexadecimal o Base64 | Termica |
-| `raw_text` | Texto con escapes y code page seleccionable | Termica |
-| `hybrid` | Imagen de cabecera seguida de comandos | Termica |
-| `zpl` | Etiquetas Zebra | Impresora ZPL |
+| `ticket` | Comprobante JSON con artículos, importes, total y QR opcional | Térmica ESC/POS |
+| `text` | Texto literal con espacios y columnas, con soporte para ñ y ₲ | Térmica ESC/POS |
+| `html` | Texto extraído de HTML sencillo | Térmica ESC/POS |
+| `qr` | Texto o enlace convertido en QR | Térmica ESC/POS |
+| `barcode` | Code 128, Code 39, EAN-13, EAN-8 o UPC-A | Térmica ESC/POS |
+| `image` | Imágenes como PNG, JPEG, WebP, AVIF, GIF, TIFF o BMP | Térmica ESC/POS |
+| `svg` | Logotipos y gráficos vectoriales estáticos | Térmica ESC/POS |
+| `pdf` | Documentos ajustados al ancho del rollo, hojas o PDF nativo | Térmica, controlador de Windows o equipo con soporte PDF |
+| `raw` | Bytes en hexadecimal o base64 | Equipo compatible con los comandos |
+| `raw_text` | Texto con escapes y página de códigos seleccionable | Térmica ESC/POS |
+| `hybrid` | Imagen de cabecera seguida de comandos | Térmica ESC/POS |
+| `zpl`, `tspl`, `epl`, `cpcl` | Etiquetas en ZPL, TSPL/TSPL2, EPL2 o CPCL | Equipo compatible con ese lenguaje |
 
-La referencia completa de payloads, respuestas, tamanos de papel y errores esta en [Integracion de la API](docs/API_INTEGRACION.md).
+`GET /api/formats` devuelve los modos de la versión instalada, las simbologías de barras y el ancho de impresión en puntos. Para las etiquetas, verifica el lenguaje que admite tu impresora.
+
+La [guía de integración](docs/API_INTEGRACION.md) incluye ejemplos listos para simular, los límites y las respuestas de cada modo.
 
 ## Arquitectura
 
@@ -155,13 +162,13 @@ pip install -r requirements-dev.txt
 python -m unittest discover -s tests
 ```
 
-## Publicar una version
+## Publicar una versión
 
-Las releases se generan automaticamente al subir una etiqueta `v*`. Antes de crearla, actualiza `VERSION` en `moviu_server/config.py` y confirma que coincida con la etiqueta:
+Para publicar, actualiza `VERSION` en `moviu_server/config.py`, `CHANGELOG.md`, `site/index.html` y `site/version.txt`. Usa la misma versión en la etiqueta de Git.
 
 ```bash
-git tag v1.10.0
-git push origin v1.10.0
+git tag v1.11.0
+git push origin v1.11.0
 ```
 
 GitHub Actions ejecuta las pruebas, compila Windows y Linux, genera las notas de la release y publica ambos binarios. Si alguna prueba o compilacion falla, la release no se crea.
@@ -178,4 +185,4 @@ GitHub Actions ejecuta las pruebas, compila Windows y Linux, genera las notas de
 
 ## Licencia
 
-Distribuido bajo la [licencia MIT](LICENSE).
+Distribuido bajo la [licencia MIT](LICENSE). Las fuentes Noto y las bibliotecas de códigos conservan sus [licencias de fuentes](moviu_server/assets/Noto-LICENSE.txt) y [licencias de bibliotecas](moviu_server/assets/Code-LICENSES.txt).

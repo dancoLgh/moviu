@@ -1043,12 +1043,16 @@ class DesktopApp:
         self._summary_title(printer, "Impresoras", "printers")
         for label, hint in (
             ("De red", "Indica la IP de la impresora y el puerto TCP, normalmente 9100."),
-            ("USB", "Activa el puente USB y selecciona la impresora de Windows. "
-                    "En Destino usa 127.0.0.1 y el puerto del puente."),
-            ("Simulación", "Activa Simular impresión y consulta los trabajos guardados en Actividad."),
+            ("USB", "Elige la impresora de Windows en el puente USB. "
+                    "Usa 127.0.0.1 y el puerto del puente."),
+            ("Simulación", "Activa Simular impresión y abre las vistas previas en Actividad."),
         ):
             ttk.Label(printer, text=label, style="BodyStrong.TLabel").pack(anchor="w", pady=(18, 4))
             ttk.Label(printer, text=hint, style="Muted.TLabel", wraplength=320).pack(anchor="w")
+        ttk.Button(
+            printer, text="Ver ejemplos de impresión",
+            command=lambda: webbrowser.open("https://dancolgh.github.io/moviu/#desarrolladores"),
+        ).pack(anchor="w", pady=(10, 0))
 
         connection = self._card(page)
         connection.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
