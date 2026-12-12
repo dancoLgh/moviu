@@ -66,13 +66,15 @@ class SimpleModeTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("DISPLAY") or os.name == "nt", "Requires a graphical display")
 class DesktopWindowTestCase(unittest.TestCase):
-    def make_app(self, mode):
+    def make_app(self, mode, theme="system"):
         def setup_logging(app):
             app.log_handler = MagicMock()
             app.log_handler.drain_pending.return_value = []
 
         with (
-            patch("moviu_server.app.load_config", return_value=AppConfig(setup_completed=True, default_interface_mode=mode)),
+            patch("moviu_server.app.load_config", return_value=AppConfig(
+                setup_completed=True, default_interface_mode=mode, theme=theme,
+            )),
             patch("moviu_server.app.discover_printers", return_value=["USB"]),
             patch("moviu_server.app.acknowledge_update_startup"),
             patch.object(DesktopApp, "_setup_logging", setup_logging),

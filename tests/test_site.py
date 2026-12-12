@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
@@ -110,6 +112,10 @@ class GitHubPagesTest(unittest.TestCase):
         stylesheet = (SITE / "styles.css").read_text(encoding="utf-8")
         self.assertRegex(stylesheet, r"\.reveal\s*\{\s*opacity:\s*1")
         self.assertIn(".enhanced .reveal", stylesheet)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for JavaScript tests")
+    def test_theme_preference(self) -> None:
+        subprocess.run(["node", "--test", "tests/js/theme.test.js"], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

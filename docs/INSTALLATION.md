@@ -158,6 +158,15 @@ Para configurar dos equipos desde el inicio, consulta [Imprimir desde otro equip
 
 Las plantillas abren el **Modo fácil**. Desde allí puedes iniciar o detener el servidor, copiar la IP con o sin puerto y consultar la actividad reciente. Para guardar otra vista inicial, pulsa **Modo avanzado**, elige una opción en **Configuración → Inicio → Al abrir Moviu** y pulsa **Guardar cambios**. Las instalaciones anteriores conservan el modo avanzado al actualizar.
 
+## Apariencia
+
+El selector de la barra superior está disponible en ambos modos. También puedes usar **Modo avanzado → Configuración → Apariencia**.
+
+- **Sistema** sigue el tema del equipo y se actualiza en unos segundos cuando cambia. Es la opción inicial, también al actualizar desde una versión anterior. Si el equipo no informa una preferencia, Moviu usa el tema claro.
+- **Claro** y **Oscuro** mantienen el tema elegido hasta que selecciones otra opción.
+
+La elección se guarda de inmediato. Puedes cambiarla mientras el servidor imprime y conservar los ajustes que estés editando.
+
 ## Generar ejecutables
 
 El archivo `MoviuPrintServer.spec` incluye los recursos visuales de la aplicacion.

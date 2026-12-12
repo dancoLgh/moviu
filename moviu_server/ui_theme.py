@@ -2,22 +2,103 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+import math
+import sys
 import tkinter as tk
 from tkinter import font, ttk
 
 from PIL import Image, ImageDraw, ImageTk
 
 
-BACKGROUND = "#f5f8fc"
-SURFACE = "#ffffff"
-INK = "#101c34"
-BODY = "#344561"
-MUTED = "#5d6e87"
-BORDER = "#dbe3ef"
-BLUE = "#0965f5"
-PALE_BLUE = "#eaf2ff"
-GREEN = "#087b56"
-RED = "#b5283d"
+@dataclass(frozen=True)
+class Palette:
+    background: str
+    surface: str
+    ink: str
+    body: str
+    muted: str
+    border: str
+    accent: str
+    tint: str
+    tint_hover: str
+    green: str
+    red: str
+    danger: str
+    danger_border: str
+    danger_hover: str
+    outline: str
+    hover: str
+    disabled: str
+    indicator: str
+    primary: str = "#0965f5"
+    primary_hover: str = "#0756d1"
+    on_primary: str = "#ffffff"
+
+
+LIGHT = Palette(
+    background="#f5f8fc", surface="#ffffff", ink="#101c34", body="#344561",
+    muted="#5d6e87", border="#dbe3ef", accent="#075fdf", tint="#eaf2ff",
+    tint_hover="#dfebff", green="#087b56", red="#b5283d", danger="#fff1f3",
+    danger_border="#ffccd4", danger_hover="#ffe3e9", outline="#cbd6e5",
+    hover="#f2f6fc", disabled="#edf2f8", indicator="#889dbb",
+)
+DARK = Palette(
+    background="#0c1321", surface="#151f30", ink="#f0f5ff", body="#c9d6e9",
+    muted="#a0b1ca", border="#293951", accent="#78b3ff", tint="#1c3558",
+    tint_hover="#24456e", green="#50dbae", red="#ff99a7", danger="#391f2c",
+    danger_border="#743545", danger_hover="#512635", outline="#3e526e",
+    hover="#213049", disabled="#1c293c", indicator="#8196b4",
+)
+
+
+def _windows_caption(window: tk.Tk | tk.Toplevel, dark: bool) -> None:
+    """Ask Windows to match the native title bar where DWM supports it."""
+    from ctypes import byref, c_int, c_void_p, sizeof, windll
+
+    try:
+        hwnd = c_void_p(int(window.wm_frame(), 0))
+        flag = c_int(dark)
+        # DWMWA_USE_IMMERSIVE_DARK_MODE
+        windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, byref(flag), sizeof(flag))
+    except (AttributeError, OSError, ValueError, tk.TclError):
+        pass
+
+
+def follow_background(widget: tk.Tk | tk.Toplevel | tk.Canvas) -> None:
+    """Keep a non-ttk surface in sync, including open dialogs."""
+    def paint(event=None):
+        if event is None or event.widget is widget:
+            bg = ttk.Style(widget).lookup("TFrame", "background")
+            widget.configure(bg=bg)
+            if sys.platform == "win32" and isinstance(widget, (tk.Tk, tk.Toplevel)) and widget.winfo_ismapped():
+                _windows_caption(widget, bg == DARK.background)
+
+    widget.bind("<<ThemeChanged>>", paint, add="+")
+    if sys.platform == "win32" and isinstance(widget, (tk.Tk, tk.Toplevel)):
+        widget.bind("<Map>", paint, add="+")
+    paint()
+
+
+def style_text(widget: tk.Text, headings: tuple[str, ...] = ()) -> None:
+    # A Text on a page that has never been mapped doesn't receive ThemeChanged.
+    window = widget.winfo_toplevel()
+
+    def paint(event=None):
+        if event is not None and event.widget is not window:
+            return
+        style = ttk.Style(widget)
+        ink = style.lookup("BodyStrong.TLabel", "foreground")
+        widget.configure(
+            bg=style.lookup("TLabel", "background"), fg=style.lookup("TLabel", "foreground"),
+            insertbackground=ink, selectbackground=style.lookup(".", "selectbackground"),
+            selectforeground=style.lookup(".", "selectforeground"),
+        )
+        for tag in headings:
+            widget.tag_configure(tag, foreground=ink)
+
+    window.bind("<<ThemeChanged>>", paint, add="+")
+    paint()
 
 
 def _symbol(name: str, color: str, size: int) -> Image.Image:
@@ -31,7 +112,19 @@ def _symbol(name: str, color: str, size: int) -> Image.Image:
     def box(*coords):
         draw.rounded_rectangle([n * 4 for n in coords], radius=8, outline=color, width=8)
 
-    if name == "home":
+    if name == "system":
+        box(2, 3, 22, 17)
+        line(12, 17, 12, 21)
+        line(7, 21, 17, 21)
+    elif name == "light":
+        draw.ellipse((28, 28, 68, 68), outline=color, width=8)
+        for angle in range(0, 360, 45):
+            dx, dy = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+            line(12 + dx * 8, 12 + dy * 8, 12 + dx * 11, 12 + dy * 11)
+    elif name == "dark":
+        draw.arc((9, 9, 87, 87), start=0, end=270, fill=color, width=8)
+        draw.arc((41, -9, 105, 55), start=72, end=198, fill=color, width=8)
+    elif name == "home":
         line(3, 10, 12, 2, 21, 10, 21, 21, 15, 21, 15, 14, 9, 14, 9, 21, 3, 21, 3, 10)
     elif name == "activity":
         line(1, 12, 6, 12, 10, 3, 15, 21, 18, 12, 23, 12)
@@ -73,44 +166,78 @@ def _symbol(name: str, color: str, size: int) -> Image.Image:
 class DesktopTheme:
     """Keep the image resources alive for the lifetime of this Tk interpreter."""
 
-    def __init__(self, root: tk.Tk) -> None:
+    def __init__(self, root: tk.Tk, dark: bool = False) -> None:
         self.root = root
         self.images: list[ImageTk.PhotoImage] = []
-        self.symbols: dict[tuple, ImageTk.PhotoImage] = {}
+        self.symbols: dict[tuple[str, str, int], ImageTk.PhotoImage] = {}
         self.style = ttk.Style(root)
-        self.style.theme_use("clam")
-        root.configure(bg=BACKGROUND)
         self.family = font.nametofont("TkDefaultFont", root=root).actual("family")
-        self._typography()
-        self._surfaces()
-        self._fields()
+        self.apply(dark)
+        follow_background(root)
+        root.bind_class("TCombobox", "<<ThemeChanged>>", self._paint_popdown, add="+")
 
-    def icon(self, name: str, color: str = BLUE, size: int = 20) -> ImageTk.PhotoImage:
-        key = (name, color, size)
+    def apply(self, dark: bool) -> None:
+        # Tk retains each theme's image elements. Build each palette only once.
+        name = "moviu-dark" if dark else "moviu-light"
+        if self.style.theme_use() == name:
+            return
+        self.palette = p = DARK if dark else LIGHT
+        create = name not in self.style.theme_names()
+        if create:
+            self.style.theme_create(name, parent="clam")
+        self.style.theme_use(name)
+        if create:
+            self._typography()
+            self._surfaces()
+            self._fields()
+            self._appearance_controls()
+            self._wizard()
+        for (symbol, role, size), image in self.symbols.items():
+            image.paste(_symbol(symbol, getattr(p, role), size))
+        self.list_colors = {
+            "background": p.surface, "foreground": p.ink, "selectBackground": p.tint,
+            "selectForeground": p.accent, "highlightBackground": p.border,
+        }
+        for option, color in self.list_colors.items():
+            self.root.option_add(f"*TCombobox*Listbox.{option}", color)
+
+    def _paint_popdown(self, event: tk.Event) -> None:
+        # Tk caches a classic Listbox after the first time a combobox opens.
+        path = f"{event.widget}.popdown.f.l"
+        if self.root.tk.call("winfo", "exists", path):
+            for option, color in self.list_colors.items():
+                self.root.tk.call(path, "configure", "-" + option.lower(), color)
+
+    def icon(self, name: str, role: str = "accent", size: int = 20) -> ImageTk.PhotoImage:
+        key = (name, role, size)
         if key not in self.symbols:
-            self.symbols[key] = ImageTk.PhotoImage(_symbol(*key), master=self.root)
+            image = _symbol(name, getattr(self.palette, role), size)
+            self.symbols[key] = ImageTk.PhotoImage(image, master=self.root)
         return self.symbols[key]
 
     def _typography(self) -> None:
-        style = self.style
+        style, p = self.style, self.palette
         for name, size, color, bg, weight in (
-            ("TLabel", 10, BODY, SURFACE, "normal"),
-            ("Brand.TLabel", 19, INK, SURFACE, "bold"),
-            ("BrandMeta.TLabel", 9, MUTED, SURFACE, "normal"),
-            ("NavSection.TLabel", 8, MUTED, SURFACE, "bold"),
-            ("PageTitle.TLabel", 19, INK, BACKGROUND, "bold"),
-            ("Update.TLabel", 10, BLUE, BACKGROUND, "bold"),
-            ("HeroTitle.TLabel", 18, INK, SURFACE, "bold"),
-            ("CardTitle.TLabel", 12, INK, SURFACE, "bold"),
-            ("Metric.TLabel", 16, INK, SURFACE, "bold"),
-            ("BodyStrong.TLabel", 10, INK, SURFACE, "bold"),
-            ("FieldLabel.TLabel", 10, BODY, SURFACE, "normal"),
-            ("Muted.TLabel", 9, MUTED, SURFACE, "normal"),
-            ("Hint.TLabel", 9, MUTED, BACKGROUND, "normal"),
-            ("Status.TLabel", 9, BLUE, SURFACE, "bold"),
-            ("InfoBadge.TLabel", 9, "#1456b7", PALE_BLUE, "bold"),
-            ("InfoDot.TLabel", 9, BLUE, SURFACE, "normal"),
-            ("DangerDot.TLabel", 9, RED, SURFACE, "normal"),
+            ("TLabel", 10, p.body, p.surface, "normal"),
+            ("Brand.TLabel", 19, p.ink, p.surface, "bold"),
+            ("Simple.Brand.TLabel", 19, p.ink, p.background, "bold"),
+            ("Error.Hint.TLabel", 9, p.red, p.background, "normal"),
+            ("Selected.Muted.TLabel", 9, p.body, p.tint, "normal"),
+            ("BrandMeta.TLabel", 9, p.muted, p.surface, "normal"),
+            ("NavSection.TLabel", 8, p.muted, p.surface, "bold"),
+            ("PageTitle.TLabel", 19, p.ink, p.background, "bold"),
+            ("Update.TLabel", 10, p.accent, p.background, "bold"),
+            ("HeroTitle.TLabel", 18, p.ink, p.surface, "bold"),
+            ("CardTitle.TLabel", 12, p.ink, p.surface, "bold"),
+            ("Metric.TLabel", 16, p.ink, p.surface, "bold"),
+            ("BodyStrong.TLabel", 10, p.ink, p.surface, "bold"),
+            ("FieldLabel.TLabel", 10, p.body, p.surface, "normal"),
+            ("Muted.TLabel", 9, p.muted, p.surface, "normal"),
+            ("Hint.TLabel", 9, p.muted, p.background, "normal"),
+            ("Status.TLabel", 9, p.accent, p.surface, "bold"),
+            ("InfoBadge.TLabel", 9, p.accent, p.tint, "bold"),
+            ("InfoDot.TLabel", 9, p.accent, p.surface, "normal"),
+            ("DangerDot.TLabel", 9, p.red, p.surface, "normal"),
         ):
             style.configure(name, background=bg, foreground=color, font=(self.family, size, weight))
         style.configure("InfoBadge.TLabel", padding=(8, 4))
@@ -129,28 +256,32 @@ class DesktopTheme:
         return photo
 
     def _surfaces(self) -> None:
-        style = self.style
-        style.configure("TFrame", background=BACKGROUND)
-        style.configure("App.TFrame", background=BACKGROUND)
-        style.configure("Surface.TFrame", background=SURFACE)
-        style.configure("Divider.TFrame", background=BORDER)
-        for name, fill, stroke in (("Card", SURFACE, BORDER), ("SelectedCard", PALE_BLUE, BLUE)):
+        style, p = self.style, self.palette
+        style.configure(
+            ".", background=p.background, foreground=p.body, focuscolor=p.accent,
+            selectbackground=p.primary, selectforeground=p.on_primary,
+        )
+        style.configure("TFrame", background=p.background)
+        style.configure("App.TFrame", background=p.background)
+        style.configure("Surface.TFrame", background=p.surface)
+        style.configure("Divider.TFrame", background=p.border)
+        for name, fill, stroke in (("Card", p.surface, p.border), ("SelectedCard", p.tint, p.accent)):
             style.element_create(name, "image", self._rounded(fill, stroke, 14), border=15, padding=0)
             style.layout(f"{name}.TFrame", [(name, {"sticky": "nsew"})])
         for name, fill, stroke, hover, color, padding in (
-            ("TButton", SURFACE, "#ccd7e6", "#f2f6fc", BODY, (13, 8)),
-            ("Primary.TButton", BLUE, BLUE, "#0756d1", SURFACE, (17, 10)),
-            ("Stop.TButton", "#fff1f3", "#ffccd4", "#ffe3e9", RED, (17, 10)),
-            ("Nav.TButton", SURFACE, SURFACE, BACKGROUND, BODY, (13, 11)),
-            ("NavActive.TButton", PALE_BLUE, PALE_BLUE, "#dfebff", BLUE, (13, 11)),
-            ("Link.TButton", SURFACE, SURFACE, PALE_BLUE, BLUE, (6, 4)),
-            ("Help.TButton", PALE_BLUE, PALE_BLUE, "#dfebff", BLUE, (1, 1)),
+            ("TButton", p.surface, p.outline, p.hover, p.body, (13, 8)),
+            ("Primary.TButton", p.primary, p.primary, p.primary_hover, p.on_primary, (17, 10)),
+            ("Stop.TButton", p.danger, p.danger_border, p.danger_hover, p.red, (17, 10)),
+            ("Nav.TButton", p.surface, p.surface, p.background, p.body, (13, 11)),
+            ("NavActive.TButton", p.tint, p.tint, p.tint_hover, p.accent, (13, 11)),
+            ("Link.TButton", p.surface, p.surface, p.tint, p.accent, (6, 4)),
+            ("Help.TButton", p.tint, p.tint, p.tint_hover, p.accent, (1, 1)),
         ):
             element = f"{name}.outline"
             style.element_create(
                 element, "image", self._rounded(fill, stroke, 8),
-                ("disabled", self._rounded("#edf2f8", BORDER, 8)),
-                ("focus", self._rounded(fill, INK, 8)),
+                ("disabled", self._rounded(p.disabled, p.border, 8)),
+                ("focus", self._rounded(fill, p.ink, 8)),
                 ("active", self._rounded(hover, stroke, 8)),
                 border=9, padding=0, width=1, height=1,
             )
@@ -160,39 +291,40 @@ class DesktopTheme:
                 ]})
             ]})])
             style.configure(
-                name, background=SURFACE, foreground=color, padding=padding, width=0,
+                name, background=p.surface, foreground=color, padding=padding, width=0,
                 anchor="w" if name.startswith("Nav") else "center",
                 font=(self.family, 10, "bold" if name != "TButton" else "normal"),
             )
-            style.map(name, foreground=[("disabled", MUTED)], background=[("", SURFACE)])
+            style.map(name, foreground=[("disabled", p.muted)], background=[("", p.surface)])
         for name in ("Footer.TButton", "Footer.Primary.TButton"):
-            style.map(name, background=[("", BACKGROUND)])
+            style.map(name, background=[("", p.background)])
         style.configure("SimpleStart.Primary.TButton", font=(self.family, 13, "bold"), padding=(22, 14))
         style.configure("SimpleStop.Stop.TButton", font=(self.family, 13, "bold"), padding=(22, 14))
 
     def _indicator(self, radio: bool, selected: bool) -> ImageTk.PhotoImage:
+        p = self.palette
         size = 16
         image = Image.new("RGBA", (88, 64))
         draw = ImageDraw.Draw(image)
         draw.rounded_rectangle(
             (0, 0, 63, 63), radius=32 if radio else 13, width=5,
-            fill=BLUE if selected else SURFACE, outline=BLUE if selected else "#9caec6",
+            fill=p.primary if selected else p.surface, outline=p.accent if selected else p.indicator,
         )
         if selected:
             if radio:
-                draw.ellipse((18, 18, 45, 45), fill=SURFACE)
+                draw.ellipse((18, 18, 45, 45), fill=p.on_primary)
             else:
-                draw.line((13, 31, 26, 44, 51, 19), fill=SURFACE, width=8, joint="curve")
+                draw.line((13, 31, 26, 44, 51, 19), fill=p.on_primary, width=8, joint="curve")
         photo = ImageTk.PhotoImage(image.resize((size + 6, size), Image.Resampling.LANCZOS), master=self.root)
         self.images.append(photo)
         return photo
 
     def _fields(self) -> None:
-        style = self.style
+        style, p = self.style, self.palette
         style.element_create(
-            "Moviu.field", "image", self._rounded(SURFACE, "#cbd6e5", 7),
-            ("focus", self._rounded(SURFACE, BLUE, 7)),
-            ("readonly", self._rounded(BACKGROUND, BORDER, 7)),
+            "Moviu.field", "image", self._rounded(p.surface, p.outline, 7),
+            ("focus", self._rounded(p.surface, p.accent, 7)),
+            ("readonly", self._rounded(p.background, p.border, 7)),
             border=8, padding=1, width=1, height=1,
         )
         for name in ("TEntry", "TCombobox", "TSpinbox"):
@@ -201,14 +333,14 @@ class DesktopTheme:
             layout[-1] = ("Moviu.field", layout[-1][1])
             style.layout(name, layout)
             style.configure(
-                name, fieldbackground=SURFACE, background=SURFACE, foreground=INK, insertcolor=INK,
-                bordercolor=BORDER, lightcolor=SURFACE, darkcolor=SURFACE, padding=7,
-                arrowcolor=BODY, arrowsize=14,
+                name, fieldbackground=p.surface, background=p.surface, foreground=p.ink, insertcolor=p.ink,
+                bordercolor=p.border, lightcolor=p.surface, darkcolor=p.surface, padding=7,
+                arrowcolor=p.body, arrowsize=14,
             )
             style.map(
-                name, background=[("", SURFACE)], fieldbackground=[("readonly", BACKGROUND)],
-                foreground=[("readonly", BODY)],
-                bordercolor=[("focus", BLUE)], lightcolor=[("focus", SURFACE)], darkcolor=[("focus", SURFACE)],
+                name, background=[("", p.surface)], fieldbackground=[("readonly", p.background)],
+                foreground=[("disabled", p.muted), ("readonly", p.body)],
+                bordercolor=[("focus", p.accent)], lightcolor=[("focus", p.surface)], darkcolor=[("focus", p.surface)],
             )
         for name in ("TCheckbutton", "TRadiobutton"):
             radio = name == "TRadiobutton"
@@ -219,15 +351,61 @@ class DesktopTheme:
             layout = style.layout(name)
             layout[0][1]["children"][0] = (indicator, {"side": "left", "sticky": ""})
             style.layout(name, layout)
-            style.configure(name, background=SURFACE, foreground=BODY, font=(self.family, 10))
-            style.map(name, background=[("active", SURFACE)], foreground=[("active", INK)])
-        style.configure("Wizard.TRadiobutton", font=(self.family, 10, "bold"))
-        style.configure("Horizontal.TScale", background=SURFACE, troughcolor=PALE_BLUE, bordercolor=BORDER)
+            style.configure(name, background=p.surface, foreground=p.body, font=(self.family, 10))
+            style.map(name, background=[("active", p.surface)], foreground=[("disabled", p.muted), ("active", p.ink)])
+        style.configure("Horizontal.TScale", background=p.surface, troughcolor=p.tint, bordercolor=p.border)
         style.configure(
-            "Vertical.TScrollbar", background=BORDER, bordercolor=SURFACE, lightcolor=BORDER,
-            darkcolor=BORDER, troughcolor=BACKGROUND, arrowcolor=MUTED, gripcount=0,
+            "TScrollbar", background=p.border, bordercolor=p.surface, lightcolor=p.border,
+            darkcolor=p.border, troughcolor=p.background, arrowcolor=p.muted, gripcount=0,
+        )
+        for name in ("TScrollbar", "Horizontal.TScale"):
+            style.map(name, background=[("active", p.indicator)])
+        style.configure(
+            "Update.Horizontal.TProgressbar", background=p.accent, troughcolor=p.tint,
+            bordercolor=p.tint, lightcolor=p.accent, darkcolor=p.accent,
+        )
+
+    def _appearance_controls(self) -> None:
+        style, p = self.style, self.palette
+        style.element_create(
+            "Appearance.outline", "image", self._rounded(p.background, p.background, 8),
+            ("focus", "selected", self._rounded(p.tint, p.accent, 8)),
+            ("focus", self._rounded(p.surface, p.accent, 8)),
+            ("selected", self._rounded(p.tint, p.tint, 8)),
+            ("active", self._rounded(p.hover, p.outline, 8)),
+            border=9, padding=0, width=1, height=1,
+        )
+        style.layout("Appearance.TRadiobutton", [
+            ("Appearance.outline", {"sticky": "nsew", "children": [
+                ("Radiobutton.padding", {"sticky": "nsew", "children": [
+                    ("Radiobutton.label", {"sticky": "nsew"}),
+                ]}),
+            ]}),
+        ])
+        style.configure("Appearance.TRadiobutton", background=p.background, padding=9, anchor="center")
+        style.map("Appearance.TRadiobutton", background=[("", p.background)])
+
+    def _wizard(self) -> None:
+        style, p = self.style, self.palette
+        for step, color, bar in (
+            ("Done", p.green, p.green), ("Current", p.accent, p.accent), ("Next", p.muted, p.border),
+        ):
+            style.configure(f"{step}.BodyStrong.TLabel", background=p.background, foreground=color)
+            style.configure(f"{step}.TFrame", background=bar)
+        style.configure("Choice.Card.TFrame", background=p.surface)
+        style.configure("Choice.SelectedCard.TFrame", background=p.surface)
+        style.configure("Wizard.TRadiobutton", font=(self.family, 10, "bold"))
+        style.map(
+            "Choice.Wizard.TRadiobutton",
+            background=[("selected", p.tint), ("!selected", p.surface)],
+            foreground=[("selected", p.accent)],
         )
         style.configure(
-            "Update.Horizontal.TProgressbar", background=BLUE, troughcolor=PALE_BLUE,
-            bordercolor=PALE_BLUE, lightcolor=BLUE, darkcolor=BLUE,
+            "Printer.Treeview", background=p.surface, fieldbackground=p.surface, foreground=p.body,
+            bordercolor=p.border, lightcolor=p.surface, darkcolor=p.surface, font=style.lookup("TLabel", "font"),
+            rowheight=font.nametofont("TkDefaultFont", root=self.root).metrics("linespace") + 13,
+        )
+        style.map(
+            "Printer.Treeview", bordercolor=[("focus", p.accent)],
+            background=[("selected", p.tint)], foreground=[("selected", p.accent)],
         )

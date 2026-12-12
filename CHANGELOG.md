@@ -2,6 +2,14 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [1.9.0] - 2026-12-12
+
+### Apariencia
+- La aplicación y la web siguen el tema del sistema al abrirse y mientras están en uso. Puedes elegir **Sistema**, **Claro** u **Oscuro** desde la barra superior.
+- El modo fácil y el avanzado comparten la misma preferencia. También puedes cambiarla en **Configuración → Apariencia**. Se guarda al instante sin reiniciar el servidor ni aplicar otros ajustes pendientes.
+- La web recuerda la elección en el navegador, la sincroniza entre pestañas y muestra la captura de Moviu en el tema elegido.
+- El portal de certificados adapta sus colores al sistema del dispositivo que lo abre.
+
 ## [1.8.0] - 2026-12-12
 
 ### Aplicación de escritorio

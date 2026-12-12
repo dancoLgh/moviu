@@ -11,7 +11,8 @@ from typing import Optional
 
 CONFIG_DIR = Path.home() / ".moviu_printer"
 CONFIG_FILE = CONFIG_DIR / "config.json"
-VERSION = "1.8.0"
+VERSION = "1.9.0"
+THEMES = ("system", "light", "dark")
 
 
 @dataclass
@@ -40,6 +41,7 @@ class AppConfig:
     ssl_cert_path: str = str(CONFIG_DIR / "cert.pem")
     ssl_key_path: str = str(CONFIG_DIR / "key.pem")
     github_token: str = ""
+    theme: str = "system"
 
     @property
     def bind_host(self) -> str:
@@ -57,6 +59,7 @@ class AppConfig:
         default_interface_mode = data.get("default_interface_mode", "advanced")
         if default_interface_mode not in {"simple", "advanced"}:
             default_interface_mode = "advanced"
+        theme = data.get("theme", cls.theme)
         return cls(
             host=host,
             port=int(data.get("port", cls.port)),
@@ -84,6 +87,7 @@ class AppConfig:
             ssl_cert_path=data.get("ssl_cert_path", str(cls.ssl_cert_path)),
             ssl_key_path=data.get("ssl_key_path", str(cls.ssl_key_path)),
             github_token=data.get("github_token", cls.github_token),
+            theme=theme if theme in THEMES else cls.theme,
         )
 
 

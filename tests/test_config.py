@@ -29,6 +29,14 @@ class AppConfigTests(unittest.TestCase):
                 AppConfig.from_dict(asdict(AppConfig(default_interface_mode=mode))).default_interface_mode, mode
             )
 
+    def test_theme_defaults_to_system_and_preserves_an_explicit_choice(self):
+        self.assertEqual(AppConfig().theme, "system")
+        self.assertEqual(AppConfig.from_dict({"api_key": "legacy"}).theme, "system")
+        for invalid in (None, "auto", 1, [], {}):
+            self.assertEqual(AppConfig.from_dict({"theme": invalid}).theme, "system")
+        for theme in ("system", "light", "dark"):
+            self.assertEqual(AppConfig.from_dict(asdict(AppConfig(theme=theme))).theme, theme)
+
     def test_loopback_host_is_not_migrated_back_to_lan(self):
         config = AppConfig.from_dict({"host": "127.0.0.1"})
 

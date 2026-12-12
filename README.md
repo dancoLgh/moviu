@@ -80,10 +80,12 @@ En **Modo fácil** puedes iniciar o detener el servidor, copiar la IP con o sin 
 | **Actividad** | Revisar los registros y abrir las simulaciones. |
 | **Impresoras** | Configurar el destino, el papel, el corte y el puente USB. |
 | **Conexión** | Configurar la red, la API key, los certificados y el firewall. |
-| **Configuración** | Elegir la vista inicial, repetir el asistente de plantillas y buscar actualizaciones. |
+| **Configuración** | Elegir la vista inicial y el tema, repetir el asistente de plantillas y buscar actualizaciones. |
 | **Ayuda** | Consultar cómo conectar una impresora y preparar los equipos cliente. |
 
 El botón **Modo fácil** permite volver. Para guardar la vista inicial, ve a **Configuración → Inicio → Al abrir Moviu**. Odoo y ChePos abren el modo fácil. Las instalaciones anteriores conservan el modo avanzado al actualizar.
+
+La aplicación y la [web de Moviu](https://dancolgh.github.io/moviu/) siguen el tema del sistema por defecto. Elige **Claro** u **Oscuro** en la barra superior para fijar el tema y **Sistema** para volver al cambio automático. La aplicación y cada navegador recuerdan su elección por separado.
 
 ## Modos de impresion
 
@@ -159,8 +161,8 @@ python -m unittest discover -s tests
 Las releases se generan automaticamente al subir una etiqueta `v*`. Antes de crearla, actualiza `VERSION` en `moviu_server/config.py` y confirma que coincida con la etiqueta:
 
 ```bash
-git tag v1.8.0
-git push origin v1.8.0
+git tag v1.9.0
+git push origin v1.9.0
 ```
 
 GitHub Actions ejecuta las pruebas, compila Windows y Linux, genera las notas de la release y publica ambos binarios. Si alguna prueba o compilacion falla, la release no se crea.

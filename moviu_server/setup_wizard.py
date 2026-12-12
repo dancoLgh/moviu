@@ -5,13 +5,13 @@ from __future__ import annotations
 import logging
 import sys
 import tkinter as tk
-from tkinter import font, ttk
+from tkinter import ttk
 from typing import Callable
 
 from .config import AppConfig
 from .configuration_templates import CONFIGURATION_TEMPLATES, ConfigurationTemplate, get_template
 from .network_access import is_local_network_bind
-from .ui_theme import BACKGROUND, BLUE, BODY, BORDER, GREEN, MUTED, PALE_BLUE, RED, SURFACE
+from .ui_theme import follow_background
 from .usb_bridge import discover_printers
 
 
@@ -66,7 +66,7 @@ class SetupWizard(tk.Toplevel):
         self.printers: list[str] = []
 
         self.choices: list[tuple[ttk.Radiobutton, ttk.Frame, ttk.Label]] = []
-        self._setup_styles()
+        follow_background(self)
 
         shell = ttk.Frame(self, style="App.TFrame", padding=(22, 18))
         shell.pack(fill=tk.BOTH, expand=True)
@@ -75,7 +75,7 @@ class SetupWizard(tk.Toplevel):
         self.body = ttk.Frame(shell, style="Card.TFrame", padding=24)
         self.body.pack(fill=tk.BOTH, expand=True)
         ttk.Label(
-            shell, textvariable=self.error_var, style="Hint.TLabel", foreground=RED, wraplength=585
+            shell, textvariable=self.error_var, style="Error.Hint.TLabel", wraplength=585
         ).pack(anchor="w", pady=(6, 0))
         footer = ttk.Frame(shell, style="App.TFrame")
         footer.pack(fill=tk.X)
@@ -91,25 +91,6 @@ class SetupWizard(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self.cancel)
         self.bind("<Map>", self._activate_modal, add="+")
         self.render()
-
-    def _setup_styles(self) -> None:
-        style = ttk.Style(self)
-        style.configure("Choice.Card.TFrame", background=SURFACE)
-        style.configure("Choice.SelectedCard.TFrame", background=SURFACE)
-        style.map(
-            "Choice.Wizard.TRadiobutton",
-            background=[("selected", PALE_BLUE), ("!selected", SURFACE)],
-            foreground=[("selected", BLUE)],
-        )
-        style.configure(
-            "Printer.Treeview", background=SURFACE, fieldbackground=SURFACE, foreground=BODY,
-            bordercolor=BORDER, font=style.lookup("TLabel", "font"),
-            rowheight=font.nametofont("TkDefaultFont", root=self).metrics("linespace") + 13,
-        )
-        style.map(
-            "Printer.Treeview", bordercolor=[("focus", BLUE)],
-            background=[("selected", PALE_BLUE)], foreground=[("selected", BLUE)],
-        )
 
     def _activate_modal(self, event: tk.Event) -> None:
         # On first launch the parent may still be mapping. Waiting for visibility
@@ -131,12 +112,12 @@ class SetupWizard(tk.Toplevel):
         for i, name in enumerate(steps):
             segment = ttk.Frame(self.progress, style="App.TFrame")
             segment.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=3)
-            color = GREEN if i < current else BLUE if i == current else MUTED
+            state = "Done" if i < current else "Current" if i == current else "Next"
             ttk.Label(
-                segment, text=f"{i + 1}   {_STEP_LABELS[name]}", style="BodyStrong.TLabel",
-                background=BACKGROUND, foreground=color, width=1, anchor="center",
+                segment, text=f"{i + 1}   {_STEP_LABELS[name]}", style=f"{state}.BodyStrong.TLabel",
+                width=1, anchor="center",
             ).pack(fill=tk.X, pady=(0, 10))
-            tk.Frame(segment, height=3, bg=color if i <= current else BORDER).pack(fill=tk.X)
+            ttk.Frame(segment, height=3, style=f"{state}.TFrame").pack(fill=tk.X)
 
     def _focus_step(self) -> None:
         if self.step in {"template", "printer"} and self.on_manual is not None and not sys.platform.startswith("win"):
@@ -182,7 +163,7 @@ class SetupWizard(tk.Toplevel):
         for button, card, hint in self.choices:
             selected = button.instate(["selected"])
             card.configure(style="Choice.SelectedCard.TFrame" if selected else "Choice.Card.TFrame")
-            hint.configure(background=PALE_BLUE if selected else SURFACE)
+            hint.configure(style="Selected.Muted.TLabel" if selected else "Muted.TLabel")
 
     def _template_changed(self) -> None:
         self.access_var.set(get_template(self.template_var.get()).access_modes[0].id)

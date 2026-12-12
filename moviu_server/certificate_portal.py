@@ -29,7 +29,9 @@ def render_certificate_portal(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f8fc">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f8fc">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c1321">
   <title>Instalar certificado | Moviu</title>
   <style>
     :root {{
@@ -40,6 +42,24 @@ def render_certificate_portal(
       --link: #055ad6;
       --line: #dfe7f1;
       --tint: #f5f8fc;
+      --surface: #fff;
+      --step: #eaf2ff;
+      --warning: #764309;
+      --warning-bg: #fff6e3;
+    }}
+    @media (prefers-color-scheme: dark) {{
+      :root {{
+        color-scheme: dark;
+        --ink: #f1f6ff;
+        --body: #c0cfe4;
+        --link: #80baff;
+        --line: #293951;
+        --tint: #0c1321;
+        --surface: #151f30;
+        --step: #1c3558;
+        --warning: #ffda99;
+        --warning-bg: #392e20;
+      }}
     }}
     * {{ box-sizing: border-box; }}
     body {{
@@ -55,18 +75,18 @@ def render_certificate_portal(
     h2 {{ font-size: 1.28rem; letter-spacing: -.025em; }}
     code {{ font: .84rem/1.55 ui-monospace, "SFMono-Regular", Consolas, monospace; color: var(--ink); }}
     .wrap {{ width: min(56rem, 100% - 32px); margin-inline: auto; }}
-    header {{ background: white; border-bottom: 1px solid var(--line); }}
+    header {{ background: var(--surface); border-bottom: 1px solid var(--line); }}
     .row {{ display: flex; align-items: center; justify-content: space-between; gap: 16px; }}
     header .row {{ min-height: 68px; padding-block: 12px; }}
     .brand {{
       flex: none; display: flex; align-items: center; gap: 7px;
       color: var(--ink); font-size: 1.75rem; line-height: 1; font-weight: 800; letter-spacing: -.06em;
     }}
-    .brand svg {{ color: var(--blue); }}
+    .brand svg {{ color: var(--link); }}
     .server {{ font-size: .875rem; text-align: right; }}
     .server code {{ margin-left: 8px; }}
     main {{ padding-block: clamp(16px, 4vw, 36px); }}
-    section {{ padding: clamp(18px, 4vw, 30px); border: 1px solid var(--line); border-radius: 16px; background: white; }}
+    section {{ padding: clamp(18px, 4vw, 30px); border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }}
     .lead {{ margin-top: 6px; font-size: .94rem; }}
     .primary-button {{
       flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 9px;
@@ -93,12 +113,12 @@ def render_certificate_portal(
     #windows:checked ~ .tabs label[for="windows"],
     #android:checked ~ .tabs label[for="android"],
     #linux:checked ~ .tabs label[for="linux"] {{
-      color: var(--link); background: white; box-shadow: 0 1px 4px #2237551a, inset 0 0 0 1px var(--line);
+      color: var(--link); background: var(--surface); box-shadow: 0 1px 4px #2237551a, inset 0 0 0 1px var(--line);
     }}
     a:focus-visible,
     #windows:focus-visible ~ .tabs label[for="windows"],
     #android:focus-visible ~ .tabs label[for="android"],
-    #linux:focus-visible ~ .tabs label[for="linux"] {{ outline: 3px solid var(--blue); outline-offset: 2px; }}
+    #linux:focus-visible ~ .tabs label[for="linux"] {{ outline: 3px solid var(--link); outline-offset: 2px; }}
     .panel {{ display: none; }}
     #windows:checked ~ .panels .windows,
     #android:checked ~ .panels .android,
@@ -110,12 +130,12 @@ def render_certificate_portal(
     }}
     li::before {{
       content: counter(steps); display: grid; place-items: center; width: 28px; height: 28px;
-      color: var(--link); background: #eaf2ff; border-radius: 50%; font-weight: 700; font-size: .875rem;
+      color: var(--link); background: var(--step); border-radius: 50%; font-weight: 700; font-size: .875rem;
     }}
     .step-content {{ padding-top: 2px; }}
     .follow-up {{ display: block; margin-top: 12px; }}
     .command {{ display: block; margin-top: 7px; padding: 10px 14px; background: var(--tint); border-radius: 8px; }}
-    .note {{ margin-top: 20px; padding: 12px 16px; border-radius: 10px; color: #764309; background: #fff6e3; font-size: .9rem; }}
+    .note {{ margin-top: 20px; padding: 12px 16px; border-radius: 10px; color: var(--warning); background: var(--warning-bg); font-size: .9rem; }}
     footer {{ margin-top: 20px; font-size: .825rem; text-align: center; }}
     @media (max-width: 57rem) {{
       .fingerprint code {{ max-width: 48.25ch; }}

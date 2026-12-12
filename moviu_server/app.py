@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 import os
 from queue import Empty, Full, Queue, SimpleQueue
@@ -23,6 +24,7 @@ from PIL import Image, ImageTk
 
 import uvicorn
 
+from .appearance import system_is_dark
 from .autostart import configure_autostart
 from .certs import (
     ca_certificate_path,
@@ -32,7 +34,7 @@ from .certs import (
     export_ca_certificate,
     install_certificate_in_system,
 )
-from .config import AppConfig, CONFIG_DIR, load_config, save_config, VERSION
+from .config import AppConfig, CONFIG_DIR, load_config, save_config, THEMES, VERSION
 from .configuration_templates import build_template_config
 from .setup_wizard import SetupWizard
 from .server import certificate_http_port, create_api, create_certificate_api
@@ -46,7 +48,7 @@ from .network_access import (
 )
 from .logging_config import build_uvicorn_log_config
 from .resources import APP_ICON_ICO_PATH, load_app_icon
-from .ui_theme import BACKGROUND, BLUE, BODY, GREEN, INK, MUTED, RED, SURFACE, DesktopTheme
+from .ui_theme import DesktopTheme, follow_background, style_text
 from .ui_state import (
     ActivityFeed,
     NAV_ITEMS,
@@ -109,15 +111,19 @@ def _certificate_hosts(config: AppConfig) -> list[str]:
     return hosts
 
 
+THEME_LABELS = {"system": "Sistema", "light": "Claro", "dark": "Oscuro"}
+
+
 class HelpTooltip:
     """Small contextual popover shown by a field's help button."""
 
-    def __init__(self, widget: ttk.Button, text: str) -> None:
+    def __init__(self, widget: ttk.Button | ttk.Radiobutton, text: str) -> None:
         self.widget = widget
         self.text = text
         self.window: tk.Toplevel | None = None
         self.pinned = False
-        widget.configure(command=self.toggle)
+        if isinstance(widget, ttk.Button):
+            widget.configure(command=self.toggle)
         widget.bind("<Enter>", self._show_on_hover, add="+")
         widget.bind("<Leave>", self._hide_after_hover, add="+")
 
@@ -290,9 +296,10 @@ class DesktopViewport(ttk.Frame):
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
         self.canvas = tk.Canvas(
-            self, bg=BACKGROUND, highlightthickness=0, borderwidth=0,
+            self, highlightthickness=0, borderwidth=0,
             xscrollincrement=1, yscrollincrement=1,
         )
+        follow_background(self.canvas)
         self.canvas.grid(row=0, column=0, sticky="nsew")
         self.content = ttk.Frame(self.canvas)
         self.canvas.create_window(0, 0, window=self.content, anchor="nw")
@@ -515,6 +522,7 @@ class DesktopApp:
         ttk.Button(
             topbar, text="Modo fácil", style="Footer.TButton", command=lambda: self._show_interface_mode("simple")
         ).pack(side=tk.RIGHT)
+        self._theme_picker(topbar)
         self.update_link_var = tk.StringVar()
         self.update_label = ttk.Label(
             topbar, textvariable=self.update_link_var, cursor="hand2", style="Update.TLabel"
@@ -587,13 +595,14 @@ class DesktopApp:
         self.simple_shell.rowconfigure(3, weight=1)
         header = ttk.Frame(self.simple_shell)
         header.grid(row=0, column=0, sticky="ew", pady=(0, 18))
-        ttk.Label(header, image=self._brand_icon, background=BACKGROUND).pack(side=tk.LEFT)
-        ttk.Label(header, text="moviu", style="Brand.TLabel", background=BACKGROUND).pack(
+        ttk.Label(header, image=self._brand_icon, style="Simple.Brand.TLabel").pack(side=tk.LEFT)
+        ttk.Label(header, text="moviu", style="Simple.Brand.TLabel").pack(
             side=tk.LEFT, padx=8
         )
         ttk.Button(
             header, text="Modo avanzado", style="Footer.TButton", command=lambda: self._show_interface_mode("advanced")
         ).pack(side=tk.RIGHT)
+        self._theme_picker(header)
         self.simple_action_btn = self._server_control(self.simple_shell, simple=True)
 
         connection = self._card(self.simple_shell)
@@ -676,10 +685,10 @@ class DesktopApp:
         starting = status == "Iniciando"
         running = status in {"Servidor activo", "Error al detener"}
         self.simple_action_var.set("Iniciando…" if starting else "Detener servidor" if running else "Iniciar servidor")
-        icon_color = {"Servidor activo": GREEN, "Error al detener": RED, "Iniciando": BLUE}.get(status, MUTED)
+        icon_color = {"Servidor activo": "green", "Error al detener": "red", "Iniciando": "accent"}.get(status, "muted")
         for icon in self.server_icons:
             icon.configure(image=self.theme.icon("server", icon_color, 38))
-        action_icon = self.theme.icon("stop", RED, 16) if running else self.theme.icon("play", SURFACE, 16)
+        action_icon = self.theme.icon("stop", "red", 16) if running else self.theme.icon("play", "on_primary", 16)
         for button, style in (
             (self.main_action_btn, "Stop.TButton" if running else "Primary.TButton"),
             (self.simple_action_btn, "SimpleStop.Stop.TButton" if running else "SimpleStart.Primary.TButton"),
@@ -775,10 +784,6 @@ class DesktopApp:
             width=1,
             height=1,
             state="disabled",
-            bg=SURFACE,
-            fg=BODY,
-            insertbackground=INK,
-            selectbackground=BLUE,
             relief="flat",
             borderwidth=0,
             padx=14,
@@ -786,6 +791,7 @@ class DesktopApp:
             font="TkFixedFont",
             highlightthickness=0,
         )
+        style_text(self.log_widget)
         self.log_widget.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar = ttk.Scrollbar(log_card, command=self.log_widget.yview)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
@@ -972,6 +978,13 @@ class DesktopApp:
                 behavior, text=label, value=value, variable=self.default_interface_mode_var
             ).pack(side=tk.LEFT, padx=(0, 12))
 
+        appearance = self._section(left, "Apariencia")
+        for value in THEMES:
+            ttk.Radiobutton(
+                appearance, text=THEME_LABELS[value], value=value, variable=self.theme_var,
+                command=self._change_theme,
+            ).pack(side=tk.LEFT, padx=(0, 12))
+
         templates = self._section(left, "Plantillas")
         ttk.Button(
             templates, text="Usar plantilla de configuración", command=self.open_setup_wizard
@@ -1067,7 +1080,7 @@ class DesktopApp:
             active = key == destination
             button.configure(
                 style="NavActive.TButton" if active else "Nav.TButton",
-                image=self.theme.icon(key, BLUE if active else MUTED),
+                image=self.theme.icon(key, "accent" if active else "muted"),
             )
 
     def _refresh_activity_summary(self) -> None:
@@ -1777,6 +1790,7 @@ class DesktopApp:
             self.root.state("normal")
             self.root.lift()
             self.root.focus_force()
+            self._refresh_system_theme()
         except Exception:
             logging.debug("No se pudo restaurar la ventana desde la bandeja")
 
@@ -2001,9 +2015,69 @@ class DesktopApp:
         logging.getLogger().addHandler(self.log_handler)
 
     def _setup_theme(self) -> None:
-        self.theme = DesktopTheme(self.root)
+        self.theme_var = tk.StringVar(self.root, value=self.config.theme)
+        dark = system_is_dark() if self.config.theme == "system" else self.config.theme == "dark"
+        self.theme = DesktopTheme(self.root, dark)
+        self._theme_check = None
+        self.root.after(4000, self._watch_theme)
         # The minimum layout fits 125% scaling. Leave room for larger fonts on high-DPI screens.
         self.ui_scale = max(1.0, round(self.root.winfo_fpixels("1i") / 120, 2))
+
+    def _theme_picker(self, header: ttk.Frame) -> None:
+        picker = ttk.Frame(header)
+        picker.pack(side=tk.RIGHT, padx=14)
+        for value in THEMES:
+            label = THEME_LABELS[value]
+            button = ttk.Radiobutton(
+                picker, value=value, text=label, variable=self.theme_var, command=self._change_theme,
+                style="Appearance.TRadiobutton", cursor="hand2", compound="image",
+                image=(self.theme.icon(value, "muted", 18), "selected", self.theme.icon(value, "accent", 18)),
+            )
+            button.pack(side=tk.LEFT, padx=1)
+            hint = "Usar el tema del sistema" if value == "system" else f"Tema {label.lower()}"
+            self.help_tooltips.append(HelpTooltip(button, hint))
+
+    def _change_theme(self) -> None:
+        value = self.theme_var.get()
+        if value == self.config.theme:
+            return
+        # Do not validate or apply unfinished edits to the server or printer.
+        try:
+            save_config(replace(self.config, theme=value))
+        except OSError as exc:
+            self.theme_var.set(self.config.theme)
+            messagebox.showerror("Apariencia", f"No se pudo guardar el tema: {exc}")
+            return
+        self.config.theme = value
+        self._theme_check = None
+        if value == "system":
+            self._refresh_system_theme()
+        else:
+            self.theme.apply(value == "dark")
+
+    def _watch_theme(self) -> None:
+        if self._closing:
+            return
+        if self.root.winfo_ismapped():
+            self._refresh_system_theme()
+        self.root.after(4000, self._watch_theme)
+
+    def _refresh_system_theme(self) -> None:
+        if self.config.theme != "system" or self._theme_check is not None:
+            return
+        token = self._theme_check = object()
+
+        def apply(dark: bool) -> None:
+            # A manual selection made while the desktop was responding takes precedence.
+            if self._theme_check is token:
+                self._theme_check = None
+                self.theme.apply(dark)
+
+        def read() -> None:
+            dark = system_is_dark()
+            self._queue_ui_callback(lambda: apply(dark))
+
+        threading.Thread(target=read, name="MoviuAppearance", daemon=True).start()
 
     def _configure_window_hooks(self) -> None:
         self.root.protocol("WM_DELETE_WINDOW", self._minimize_to_background)
@@ -2066,7 +2140,7 @@ class UpdateProgressDialog(tk.Toplevel):
         self.title("Actualizando Moviu")
         self.geometry("500x245")
         self.resizable(False, False)
-        self.configure(bg=BACKGROUND)
+        follow_background(self)
         self.transient(parent)
         self.grab_set()
         self.protocol("WM_DELETE_WINDOW", lambda: None)
@@ -2157,7 +2231,7 @@ class ReleaseNotesDialog(tk.Toplevel):
         super().__init__(parent)
         self.title(title)
         self.geometry("700x600")
-        self.configure(bg=BACKGROUND)
+        follow_background(self)
         
         self.transient(parent)
         self.grab_set()
@@ -2165,13 +2239,11 @@ class ReleaseNotesDialog(tk.Toplevel):
         frame = ttk.Frame(self, padding=20)
         frame.pack(fill=tk.BOTH, expand=True)
         
-        ttk.Label(frame, text=title, font=("Segoe UI Bold", 16)).pack(pady=(0, 20))
+        ttk.Label(frame, text=title, style="PageTitle.TLabel").pack(pady=(0, 20))
         
         text_area = tk.Text(
             frame, 
             wrap=tk.WORD, 
-            bg=SURFACE,
-            fg=BODY,
             font=("Segoe UI", 11),
             relief="flat",
             padx=15,
@@ -2181,12 +2253,14 @@ class ReleaseNotesDialog(tk.Toplevel):
         )
         
         # Configure tags for Markdown-like formatting
-        text_area.tag_configure("h1", font=("Segoe UI Bold", 20), foreground=INK, spacing1=15, spacing3=10)
-        text_area.tag_configure("h2", font=("Segoe UI Bold", 16), foreground=INK, spacing1=12, spacing3=8)
-        text_area.tag_configure("h3", font=("Segoe UI Bold", 13), foreground=INK, spacing1=10, spacing3=5)
-        text_area.tag_configure("bold", font=("Segoe UI Bold", 11), foreground=INK)
+        text_area.tag_configure("h1", font=("Segoe UI Bold", 20), spacing1=15, spacing3=10)
+        text_area.tag_configure("h2", font=("Segoe UI Bold", 16), spacing1=12, spacing3=8)
+        text_area.tag_configure("h3", font=("Segoe UI Bold", 13), spacing1=10, spacing3=5)
+        text_area.tag_configure("bold", font=("Segoe UI Bold", 11))
         text_area.tag_configure("bullet", lmargin1=20, lmargin2=40, spacing1=5)
         
+        style_text(text_area, ("h1", "h2", "h3", "bold"))
+
         # Parse and insert content
         for line in content.split('\n'):
             stripped = line.strip()

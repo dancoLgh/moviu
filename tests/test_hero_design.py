@@ -36,14 +36,27 @@ class HeroDesignTests(unittest.TestCase):
         )
 
     def test_product_visuals_have_intrinsic_dimensions_and_a_full_size_preview(self):
-        for selector in (".hero .printer", ".app-preview img"):
-            with self.subTest(selector=selector):
-                img = self.soup.select_one(selector)
+        for img in self.soup.select(".hero .printer, .app-preview img"):
+            with self.subTest(asset=img["src"]):
                 with Image.open(SITE / img["src"]) as asset:
                     self.assertEqual(asset.size, (int(img["width"]), int(img["height"])))
-        preview = self.soup.select_one(".app-preview a")
-        self.assertEqual(preview["href"], preview.img["src"])
-        self.assertTrue(preview.img["alt"])
+        previews = self.soup.select(".app-preview a")
+        self.assertEqual(len(previews), 2)
+        self.assertNotEqual(previews[0].img["src"], previews[1].img["src"])
+        for preview in previews:
+            self.assertEqual(preview["href"], preview.img["src"])
+            self.assertTrue(preview.img["alt"])
+
+    def test_theme_picker_and_first_paint_support_all_three_modes(self):
+        picker = self.soup.select_one("[data-theme-picker]")
+        self.assertEqual(
+            [button["data-theme-option"] for button in picker.select("[data-theme-option]")],
+            ["system", "light", "dark"],
+        )
+        self.assertEqual(picker.select_one(".theme-trigger")["aria-controls"], picker.select_one(".theme-options")["id"])
+        self.assertEqual(self.soup.head.select_one("#dark-palette")["media"], "(prefers-color-scheme: dark)")
+        script = self.soup.head.select_one('script[src="theme.js"]')
+        self.assertFalse(script.has_attr("async") or script.has_attr("defer"))
 
     def test_copy_label_is_updated_without_replacing_its_icon(self):
         script = (SITE / "script.js").read_text(encoding="utf-8")
