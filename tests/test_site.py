@@ -88,6 +88,21 @@ class GitHubPagesTest(unittest.TestCase):
         self.assertIn("addons que conectan el punto de venta", plain_text)
         self.assertIn("con moviu para imprimir directamente", plain_text)
 
+    def test_print_examples_share_a_simulated_request(self) -> None:
+        code = self.html.split("<code data-code>", 1)[1].split("</code>", 1)[0]
+        request = re.sub(r"<[^>]+>", "", code)
+        self.assertIn("https://127.0.0.1:9000/api/print", request)
+        self.assertIn('"X-API-Key": "TU_API_KEY"', request)
+        self.assertIn('mode: "html"', request)
+        self.assertIn("simulate: true", request)
+        self.assertIn("data-example-select", self.html)
+        self.assertIn("data-example-mode", code)
+        self.assertIn("data-example-content", code)
+        self.assertCountEqual(
+            re.findall(r'<template data-example="([^"]+)"', self.html),
+            ["ticket", "qr", "barcode", "zpl", "tspl", "epl", "cpcl"],
+        )
+
     def test_odoo_addons_contact_is_available(self) -> None:
         story_contact = self.html.split('class="story-odoo-contact"', 1)[1].split("</div>", 1)[0]
 

@@ -147,11 +147,26 @@
       <div class="wrap formats-inner">
         <h2 id="formats-title">Formatos compatibles</h2>
         <ul>
-          <li><i data-lucide="file-code" aria-hidden="true"></i> HTML</li>
-          <li><i data-lucide="image" aria-hidden="true"></i> Imágenes</li>
-          <li><i data-lucide="file-text" aria-hidden="true"></i> PDF</li>
-          <li><i data-lucide="receipt-text" aria-hidden="true"></i> ESC/POS</li>
-          <li><i data-lucide="barcode" aria-hidden="true"></i> ZPL</li>
+          <li>
+            <i data-lucide="file-text" aria-hidden="true"></i>
+            <h3>Documentos</h3>
+            <p>HTML, PDF y texto</p>
+          </li>
+          <li>
+            <i data-lucide="receipt-text" aria-hidden="true"></i>
+            <h3>Tickets</h3>
+            <p>JSON, RAW, ESC/POS e híbrido</p>
+          </li>
+          <li>
+            <i data-lucide="image" aria-hidden="true"></i>
+            <h3>Gráficos y códigos</h3>
+            <p>Imágenes, SVG, QR y barras</p>
+          </li>
+          <li>
+            <i data-lucide="barcode" aria-hidden="true"></i>
+            <h3>Etiquetas</h3>
+            <p>ZPL, TSPL, EPL2 y CPCL</p>
+          </li>
         </ul>
       </div>
     </section>
@@ -218,7 +233,8 @@
     <section class="wrap section split" id="desarrolladores">
       <div class="reveal">
         <h2>API de impresión</h2>
-        <p>Para imprimir un ticket por HTTPS, reemplazá <code>TU_API_KEY</code> por la clave que aparece en Conexión.</p>
+        <p>Copiá el ejemplo y reemplazá <code>TU_API_KEY</code> por la clave de Conexión.</p>
+        <p>Probá sin gastar papel con <code>simulate: true</code>. Para imprimir, cambiá el valor a <code>false</code>.</p>
         <details>
           <summary>¿Puedo imprimir sin clave?</summary>
           <p>Sí, desde este equipo o la red local. Activá la opción en Conexión y omití <code>X-API-Key</code>. Cualquier dispositivo con acceso podrá imprimir. Usá esta opción solo en redes privadas de confianza.</p>
@@ -228,10 +244,13 @@
       <div class="code-window reveal">
         <div class="code-header">
           <div aria-hidden="true"><i></i><i></i><i></i></div>
-          <span>JavaScript</span>
-          <button type="button" data-copy-code aria-label="Copiar ejemplo de código"><i data-lucide="copy" aria-hidden="true"></i> <span data-copy-label aria-live="polite">Copiar</span></button>
+          <span class="code-language">JavaScript</span>
+          <select data-example-select aria-label="Ejemplo de impresión" aria-controls="api-example" hidden>
+            <option value="html">HTML</option>
+          </select>
+          <button type="button" data-copy-code aria-controls="api-example"><i data-lucide="copy" aria-hidden="true"></i> <span data-copy-label aria-live="polite">Copiar</span></button>
         </div>
-        <pre tabindex="0" aria-label="Ejemplo en JavaScript"><code data-code><b>const</b> url = <span>"https://127.0.0.1:9000/api/print"</span>;
+        <pre id="api-example" tabindex="0" aria-label="Ejemplo en JavaScript"><code data-code><b>const</b> url = <span>"https://127.0.0.1:9000/api/print"</span>;
 <b>await</b> fetch(url, {
   method: <span>"POST"</span>,
   headers: {
@@ -239,10 +258,47 @@
     <span>"Content-Type"</span>: <span>"application/json"</span>
   },
   body: JSON.stringify({
-    mode: <span>"html"</span>,
-    content: <span>"&lt;h1&gt;Pedido #1042&lt;/h1&gt;"</span>
+    mode: <span data-example-mode>"html"</span>,
+    content: <span data-example-content><span>"&lt;h1&gt;Pedido #1042&lt;/h1&gt;"</span></span>,
+    simulate: <b>true</b>
   })
 });</code></pre>
+        <template data-example="ticket" data-label="Ticket">{
+      title: <span>"Café Moviu"</span>,
+      items: [{
+        label: <span>"Café con leche"</span>,
+        qty: <b>2</b>, amount: <span>"₲ 24.000"</span>
+      }],
+      total: <span>"₲ 24.000"</span>,
+      footer: <span>"¡Gracias!"</span>,
+      qr: <span>"https://dancolgh.github.io/moviu/"</span>
+    }</template>
+        <template data-example="qr" data-label="Código QR"><span>"https://dancolgh.github.io/moviu/"</span></template>
+        <template data-example="barcode" data-label="Código de barras">{
+      type: <span>"ean13"</span>,
+      value: <span>"7791234567898"</span>
+    }</template>
+        <template data-example="zpl" data-label="Etiqueta ZPL"><span>"^XA^FO24,24^A0N,36,36^FDMoviu^FS^XZ"</span></template>
+        <template data-example="tspl" data-label="Etiqueta TSPL">[
+      <span>"SIZE 60 mm,40 mm"</span>,
+      <span>"GAP 2 mm,0"</span>,
+      <span>"CLS"</span>,
+      <span>'TEXT 24,24,"3",0,1,1,"Moviu"'</span>,
+      <span>"PRINT 1"</span>
+    ].join(<span>"\n"</span>)</template>
+        <template data-example="epl" data-label="Etiqueta EPL2">[
+      <span>"N"</span>,
+      <span>"q480"</span>,
+      <span>"Q320,16"</span>,
+      <span>'A24,24,0,3,1,1,N,"Moviu"'</span>,
+      <span>"P1"</span>
+    ].join(<span>"\n"</span>)</template>
+        <template data-example="cpcl" data-label="Etiqueta CPCL">[
+      <span>"! 0 200 200 320 1"</span>,
+      <span>"TEXT 4 0 24 24 Moviu"</span>,
+      <span>"FORM"</span>,
+      <span>"PRINT"</span>
+    ].join(<span>"\n"</span>)</template>
       </div>
     </section>
 

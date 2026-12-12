@@ -75,12 +75,37 @@ document.querySelectorAll("[data-year]").forEach((element) => {
 });
 
 let copyTimeout;
+const exampleSelect = document.querySelector("[data-example-select]");
+const exampleMode = codeBlock?.querySelector("[data-example-mode]");
+const exampleContent = codeBlock?.querySelector("[data-example-content]");
+
+if (exampleSelect && exampleMode && exampleContent) {
+  // Only the mode and content change. All samples share the same simulated request.
+  const examples = new Map([["html", exampleContent.firstElementChild]]);
+  document.querySelectorAll("template[data-example]").forEach((template) => {
+    const { example, label } = template.dataset;
+    examples.set(example, template.content);
+    exampleSelect.add(new Option(label, example));
+  });
+  exampleSelect.hidden = false;
+  exampleSelect.addEventListener("change", () => {
+    const mode = exampleSelect.value;
+    exampleMode.textContent = JSON.stringify(mode);
+    exampleContent.replaceChildren(examples.get(mode).cloneNode(true));
+    window.clearTimeout(copyTimeout);
+    copyLabel.textContent = "Copiar";
+  });
+}
+
 copyButton?.addEventListener("click", async () => {
   if (!codeBlock || !copyLabel) return;
+  const example = codeBlock.textContent;
   try {
-    await navigator.clipboard.writeText(codeBlock.textContent.trim());
+    await navigator.clipboard.writeText(example.trim());
+    if (codeBlock.textContent !== example) return;
     copyLabel.textContent = "Copiado";
   } catch {
+    if (codeBlock.textContent !== example) return;
     // Local previews and browsers that deny clipboard access still allow manual copying.
     window.getSelection()?.selectAllChildren(codeBlock);
     copyLabel.textContent = "Seleccionado";
