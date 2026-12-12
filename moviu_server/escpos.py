@@ -41,8 +41,9 @@ def image_to_escpos(
     width = bw.width
     height = bw.height
     width_bytes = math.ceil(width / 8)
-    pixels = bw.load()
-    assert pixels is not None
+    # ESC/POS uses high bit first and a set bit for ink. Pillow's inverted
+    # 1-bit packer also zeroes unused bits at the end of a partial byte.
+    raster = bw.tobytes("raw", "1;I")
 
     payload = bytearray()
     payload.extend(b"\x1b@")  # Initialize printer
@@ -56,16 +57,8 @@ def image_to_escpos(
         payload.extend(bytes([width_bytes & 0xFF, (width_bytes >> 8) & 0xFF]))
         payload.extend(bytes([current_chunk_height & 0xFF, (current_chunk_height >> 8) & 0xFF]))
 
-        for y in range(y_start, y_start + current_chunk_height):
-            for x_byte in range(width_bytes):
-                byte = 0
-                for bit in range(8):
-                    x = x_byte * 8 + bit
-                    if x < width:
-                        pixel = pixels[x, y]
-                        if pixel == 0:
-                            byte |= 1 << (7 - bit)
-                payload.append(byte)
+        start = y_start * width_bytes
+        payload.extend(raster[start:start + current_chunk_height * width_bytes])
     
     if cut:
         payload.extend(b"\n" * cut_margin_lines)

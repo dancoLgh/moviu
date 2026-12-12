@@ -20,6 +20,17 @@ class EscposCutMarginTests(unittest.TestCase):
 
         self.assertTrue(payload.endswith(b"\n\n\n\n\n\x1dV0"))
 
+    def test_black_dots_are_most_significant_first_and_padding_is_white(self):
+        image = Image.new("1", (10, 3), 1)
+        for dot in ((0, 0), (7, 0), (8, 0), (9, 1), (2, 2)):
+            image.putpixel(dot, 0)
+        self.assertEqual(
+            image_to_escpos(image, chunk_height=2, cut=False),
+            b"\x1b@"
+            b"\x1dv0\x00\x02\x00\x02\x00\x81\x80\x00\x40"
+            b"\x1dv0\x00\x02\x00\x01\x00\x20\x00",
+        )
+
     def test_rejects_cut_margin_outside_supported_range(self):
         with self.assertRaisesRegex(ValueError, "entre 0 y 20"):
             image_to_escpos(self.image, cut_margin_lines=21)
