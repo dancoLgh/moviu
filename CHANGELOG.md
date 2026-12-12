@@ -2,6 +2,20 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [1.11.0] - 2026-12-12
+
+### Nuevos formatos
+- Imprime un ticket desde JSON con productos, cantidades, importes y QR opcional. El modo de texto conserva los espacios y las columnas. Ambos admiten ñ, tildes y el símbolo ₲.
+- Genera QR, Code 128, Code 39, EAN-13, EAN-8 y UPC-A sin servicios externos. Moviu verifica el dígito de control de los códigos comerciales y avisa si el código no cabe en el papel.
+- Imprime gráficos SVG estáticos y envía etiquetas TSPL/TSPL2, EPL2 y CPCL a equipos compatibles. Se mantiene ZPL.
+- Consulta los 15 modos, los tipos de código de barras y el ancho en puntos con `GET /api/formats`. La [guía de integración](https://github.com/dancoLgh/moviu/blob/main/docs/API_INTEGRACION.md) incluye ejemplos en simulación.
+
+### Impresión y simulación
+- Cada página de un PDF térmico se ajusta al ancho del rollo. Las imágenes respetan su orientación y la transparencia se imprime sobre fondo blanco.
+- Se corrigió un fallo que podía enviar PDF a una impresora de Windows o por TCP en modo nativo aun con la simulación activada. Ahora puedes revisar el archivo sin imprimir.
+- En Windows, los PDF se procesan página por página. Si la cola RAW acepta solo parte del archivo, Moviu continúa desde el último byte recibido.
+- La prueba de arranque comprueba las fuentes y los módulos de impresión antes de instalar una actualización automática.
+
 ## [1.10.0] - 2026-12-12
 
 ### Actualizaciones

@@ -12,7 +12,7 @@ from typing import Optional
 
 CONFIG_DIR = Path.home() / ".moviu_printer"
 CONFIG_FILE = CONFIG_DIR / "config.json"
-VERSION = "1.10.0"
+VERSION = "1.11.0"
 THEMES = ("system", "light", "dark")
 
 
