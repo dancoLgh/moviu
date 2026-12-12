@@ -3,30 +3,35 @@
 from __future__ import annotations
 
 import hashlib
-import json
+import http.client
 import logging
 import os
 import platform
 import re
 import secrets
 import shlex
+import ssl
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
 from typing import Callable, Optional
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from .config import CONFIG_DIR, VERSION
 
 GITHUB_REPO = "dancoLgh/moviu"
-GITHUB_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
+VERSION_URL = "https://dancolgh.github.io/moviu/version.txt"
 WEBSITE_DOWNLOAD_URL = "https://dancolgh.github.io/moviu/#descargas"
 CHECKSUM_ASSET_NAME = "SHA256SUMS.txt"
 MAX_UPDATE_SIZE = 250 * 1024 * 1024
+REQUEST_HEADERS = {"User-Agent": "Moviu-Print-Server-Updater", "Cache-Control": "no-cache"}
+STABLE_TAG = r"v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}"
 
 ASSET_NAMES = {
     "win32": "MoviuPrintServer-Windows-x86_64.exe",
@@ -34,7 +39,6 @@ ASSET_NAMES = {
 }
 SUPPORTED_MACHINES = {"amd64", "x86_64"}
 ALLOWED_DOWNLOAD_HOSTS = {
-    "api.github.com",
     "github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
@@ -56,27 +60,70 @@ def _unlink_quietly(path: Path) -> None:
         logger.debug("Could not remove temporary update file: %s", path)
 
 
-def _request_headers(token: Optional[str] = None, *, binary: bool = False) -> dict[str, str]:
-    headers = {
-        "User-Agent": "Moviu-Print-Server-Updater",
-        "Accept": "application/octet-stream" if binary else "application/vnd.github+json",
+class _ReleaseLocationHandler(urllib.request.HTTPRedirectHandler):
+    """Read the public latest-release redirect without fetching the HTML page."""
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        return fp
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+def _release_tag(url: str) -> str:
+    opener = urllib.request.build_opener(_ReleaseLocationHandler())
+    request = urllib.request.Request(url, headers=REQUEST_HEADERS)
+    with opener.open(request, timeout=3) as response:
+        if url == VERSION_URL:
+            if response.status != 200:
+                raise UpdateError("No se pudo leer la versión publicada en la web de Moviu.")
+            content = response.read(64)
+            if len(content) >= 64:
+                raise UpdateError("La web de Moviu no devolvió una versión válida.")
+            tag = content.decode("ascii").strip()
+        else:
+            location = urljoin(url, response.headers.get("Location", ""))
+            prefix = f"{RELEASES_URL}/tag/"
+            if response.status not in (301, 302, 303, 307, 308) or not location.startswith(prefix):
+                raise UpdateError("GitHub no devolvió una versión de Moviu.")
+            tag = location[len(prefix):]
+    if not re.fullmatch(STABLE_TAG, tag):
+        raise UpdateError("No se pudo identificar la versión estable de Moviu.")
+    return tag
+
+
+def _connection_error(exc: Exception) -> UpdateError:
+    reason = getattr(exc, "reason", exc)
+    if isinstance(reason, ssl.SSLError):
+        return UpdateError("No se pudo verificar la conexión segura. Revisa la fecha y hora del equipo.")
+    if isinstance(reason, TimeoutError):
+        return UpdateError("La consulta tardó demasiado. Vuelve a intentarlo en unos minutos.")
+    if isinstance(exc, urllib.error.HTTPError):
+        return UpdateError(f"El servidor de actualizaciones respondió con el error HTTP {exc.code}.")
+    return UpdateError("No se pudo conectar al servidor de actualizaciones. Revisa tu conexión a internet.")
+
+
+def get_latest_release_info() -> dict:
+    """Find the public stable tag and pin every download to that same release."""
+
+    for url in (f"{RELEASES_URL}/latest", VERSION_URL):
+        try:
+            tag = _release_tag(url)
+        except (OSError, http.client.HTTPException, ValueError, UpdateError) as exc:
+            logger.info("No se pudo consultar %s: %s", url, exc)
+            if url == VERSION_URL:
+                if isinstance(exc, UpdateError):
+                    raise
+                raise _connection_error(exc) from exc
+        else:
+            break
+
+    return {
+        "tag_name": tag,
+        "assets": [
+            {"name": name, "browser_download_url": f"{RELEASES_URL}/download/{tag}/{name}"}
+            for name in (*ASSET_NAMES.values(), CHECKSUM_ASSET_NAME)
+        ],
     }
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    return headers
-
-
-def get_latest_release_info(token: Optional[str] = None) -> Optional[dict]:
-    """Fetch the latest release information from GitHub."""
-
-    try:
-        request = urllib.request.Request(GITHUB_API_URL, headers=_request_headers(token))
-        with urllib.request.urlopen(request, timeout=10) as response:
-            if response.status == 200:
-                return json.loads(response.read().decode("utf-8"))
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Error checking for updates: %s", exc)
-    return None
 
 
 def _parse_version(version: str) -> tuple[int, int, int]:
@@ -97,10 +144,10 @@ def is_newer_release(info: Optional[dict], current_version: str = VERSION) -> bo
         return False
 
 
-def check_for_updates(token: Optional[str] = None) -> tuple[bool, Optional[str], Optional[str]]:
+def check_for_updates() -> tuple[bool, Optional[str], Optional[str]]:
     """Check whether a newer release is available."""
 
-    info = get_latest_release_info(token)
+    info = get_latest_release_info()
     if is_newer_release(info):
         return True, str(info["tag_name"]), WEBSITE_DOWNLOAD_URL
     return False, VERSION, None
@@ -147,50 +194,56 @@ def self_update_support(executable: Optional[Path] = None) -> tuple[bool, str]:
 
 def _is_allowed_download_url(url: str) -> bool:
     parsed = urlparse(url)
-    hostname = (parsed.hostname or "").lower()
-    return parsed.scheme == "https" and (
-        hostname in ALLOWED_DOWNLOAD_HOSTS or hostname.endswith(".githubusercontent.com")
-    )
+    return parsed.scheme == "https" and parsed.netloc.lower() in ALLOWED_DOWNLOAD_HOSTS
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Keep release downloads on GitHub and never forward tokens across origins."""
+    """Keep release downloads on GitHub's HTTPS asset hosts."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not _is_allowed_download_url(newurl):
             raise UpdateError("GitHub redirigió la descarga a un destino no permitido")
-        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if redirected and urlparse(req.full_url).netloc != urlparse(newurl).netloc:
-            redirected.remove_header("Authorization")
-        return redirected
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _download_asset(
     asset: dict,
-    token: Optional[str] = None,
     progress_callback: Optional[Callable[[int, Optional[int]], None]] = None,
 ) -> bytes:
-    url = asset.get("url") or asset.get("browser_download_url")
-    if not url:
-        raise UpdateError(f"El asset {asset.get('name', '')} no tiene URL de descarga")
-    if not _is_allowed_download_url(url):
-        raise UpdateError("La URL del asset no pertenece a GitHub")
+    url = asset.get("browser_download_url", "")
+    name = asset.get("name", "")
+    prefix = re.escape(f"{RELEASES_URL}/download/")
+    if name not in (*ASSET_NAMES.values(), CHECKSUM_ASSET_NAME) or not re.fullmatch(
+        prefix + STABLE_TAG + "/" + re.escape(name), url
+    ):
+        raise UpdateError("La descarga no pertenece a las versiones públicas de Moviu")
 
-    request = urllib.request.Request(url, headers=_request_headers(token, binary=True))
+    limit = 65536 if name == CHECKSUM_ASSET_NAME else MAX_UPDATE_SIZE
+    request = urllib.request.Request(url, headers=REQUEST_HEADERS)
     opener = urllib.request.build_opener(_SafeRedirectHandler())
-    with opener.open(request, timeout=60) as response:
-        total = int(asset.get("size") or response.headers.get("Content-Length") or 0) or None
-        data = bytearray()
-        while chunk := response.read(1024 * 1024):
-            data.extend(chunk)
-            if len(data) > MAX_UPDATE_SIZE:
+    try:
+        with opener.open(request, timeout=15) as response:
+            try:
+                total = int(response.headers.get("Content-Length") or 0) or None
+            except ValueError as exc:
+                raise UpdateError("No se pudo verificar el tamaño de la descarga") from exc
+            if total is not None and not 0 < total <= limit:
                 raise UpdateError("La actualización excede el tamaño máximo permitido")
-            if progress_callback:
-                progress_callback(len(data), total)
+            data = bytearray()
+            while chunk := response.read(min(limit + 1, 256 * 1024)):
+                data.extend(chunk)
+                if len(data) > limit:
+                    raise UpdateError("La actualización excede el tamaño máximo permitido")
+                if progress_callback:
+                    progress_callback(len(data), total)
+            if total is not None and len(data) != total:
+                raise UpdateError("La descarga no coincide con el tamaño publicado")
+    except (OSError, http.client.HTTPException) as exc:
+        raise _connection_error(exc) from exc
     return bytes(data)
 
 
-def _expected_checksum(info: dict, asset_name: str, token: Optional[str]) -> str:
+def _expected_checksum(info: dict, asset_name: str) -> str:
     checksum_asset = next(
         (asset for asset in info.get("assets", []) if asset.get("name") == CHECKSUM_ASSET_NAME),
         None,
@@ -198,20 +251,22 @@ def _expected_checksum(info: dict, asset_name: str, token: Optional[str]) -> str
     if checksum_asset is None:
         raise UpdateError("El release no incluye el archivo de verificación SHA-256")
 
-    checksum_text = _download_asset(checksum_asset, token).decode("utf-8")
+    try:
+        checksum_text = _download_asset(checksum_asset).decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise UpdateError("No se pudo leer el archivo de verificación SHA-256") from exc
     for line in checksum_text.splitlines():
         parts = line.strip().split(maxsplit=1)
         if len(parts) == 2 and parts[1].lstrip("*") == asset_name:
             checksum = parts[0].lower()
             if re.fullmatch(r"[0-9a-f]{64}", checksum):
                 return checksum
-    raise UpdateError(f"No se encontró la firma SHA-256 de {asset_name}")
+    raise UpdateError(f"No se encontró la suma SHA-256 de {asset_name}")
 
 
 def download_update(
     info: dict,
     target_dir: Path,
-    token: Optional[str] = None,
     *,
     platform_name: Optional[str] = None,
     machine: Optional[str] = None,
@@ -223,14 +278,13 @@ def download_update(
     asset_name = str(asset["name"])
     if progress_callback:
         progress_callback("Descargando archivo de verificación...", 0, None)
-    expected_checksum = _expected_checksum(info, asset_name, token)
+    expected_checksum = _expected_checksum(info, asset_name)
 
     expected_size = int(asset.get("size") or 0)
     if progress_callback:
         progress_callback("Descargando actualización...", 0, expected_size or None)
     payload = _download_asset(
         asset,
-        token,
         lambda downloaded, total: progress_callback(
             "Descargando actualización...", downloaded, expected_size or total
         )
@@ -269,8 +323,6 @@ def download_update(
             _unlink_quietly(staged_path)
         raise UpdateError(f"No se pudo guardar la actualización: {exc}") from exc
     assert staged_path is not None
-    if progress_callback:
-        progress_callback("Descarga verificada correctamente", 1, 1)
     return staged_path
 
 
@@ -343,7 +395,17 @@ Remove-Item -LiteralPath $armed -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $ready -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
 try {{
-    Move-Item -LiteralPath $target -Destination $backup -Force
+    # PyInstaller's parent may still be releasing the executable after the GUI exits.
+    $unlockDeadline = (Get-Date).AddSeconds(8)
+    while ($true) {{
+        try {{
+            Move-Item -LiteralPath $target -Destination $backup -Force
+            break
+        }} catch {{
+            if ((Get-Date) -ge $unlockDeadline) {{ throw }}
+            Start-Sleep -Milliseconds 250
+        }}
+    }}
     $backupCreated = $true
     Move-Item -LiteralPath $staged -Destination $target -Force
     $env:MOVIU_UPDATE_READY_FILE = $ready
@@ -357,7 +419,7 @@ try {{
         throw 'La nueva versión no confirmó el arranque'
     }}
     Remove-Item -LiteralPath $ready -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $backup -Force
+    Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
 }} catch {{
     if ($updated -and -not $updated.HasExited) {{
         Stop-Process -Id $updated.Id -Force -ErrorAction SilentlyContinue
@@ -369,6 +431,7 @@ try {{
     }}
     Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
     Remove-Item Env:MOVIU_UPDATE_READY_FILE -ErrorAction SilentlyContinue
+    $env:MOVIU_UPDATE_ROLLED_BACK = '1'
     if (Test-Path -LiteralPath $target) {{ Start-Process -FilePath $target }}
     Remove-Item -LiteralPath $armed -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
@@ -402,14 +465,14 @@ rm -f -- {quoted_backup}
 rm -f -- {quoted_ready}
 if ! mv -- {quoted_target} {quoted_backup}; then
   rm -f -- {quoted_staged}
-  {quoted_target} >/dev/null 2>&1 &
+  MOVIU_UPDATE_ROLLED_BACK=1 {quoted_target} >/dev/null 2>&1 &
   rm -f -- "$0"
   exit 1
 fi
 if ! mv -- {quoted_staged} {quoted_target}; then
   rm -f -- {quoted_staged}
   mv -- {quoted_backup} {quoted_target}
-  {quoted_target} >/dev/null 2>&1 &
+  MOVIU_UPDATE_ROLLED_BACK=1 {quoted_target} >/dev/null 2>&1 &
   rm -f -- "$0"
   exit 1
 fi
@@ -438,7 +501,7 @@ wait "$updated_pid" 2>/dev/null || true
 rm -f -- {quoted_target}
 mv -- {quoted_backup} {quoted_target}
 unset MOVIU_UPDATE_READY_FILE
-{quoted_target} >/dev/null 2>&1 &
+MOVIU_UPDATE_ROLLED_BACK=1 {quoted_target} >/dev/null 2>&1 &
 rm -f -- "$0"
 exit 1
 """

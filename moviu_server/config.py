@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import secrets
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import Optional
 
 CONFIG_DIR = Path.home() / ".moviu_printer"
 CONFIG_FILE = CONFIG_DIR / "config.json"
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 THEMES = ("system", "light", "dark")
 
 
@@ -40,7 +41,6 @@ class AppConfig:
     usb_bridge_autostart: bool = False
     ssl_cert_path: str = str(CONFIG_DIR / "cert.pem")
     ssl_key_path: str = str(CONFIG_DIR / "key.pem")
-    github_token: str = ""
     theme: str = "system"
 
     @property
@@ -86,7 +86,6 @@ class AppConfig:
             ),
             ssl_cert_path=data.get("ssl_cert_path", str(cls.ssl_cert_path)),
             ssl_key_path=data.get("ssl_key_path", str(cls.ssl_key_path)),
-            github_token=data.get("github_token", cls.github_token),
             theme=theme if theme in THEMES else cls.theme,
         )
 
@@ -97,7 +96,17 @@ def load_config() -> AppConfig:
     if CONFIG_FILE.exists():
         with CONFIG_FILE.open("r", encoding="utf-8") as fh:
             data = json.load(fh)
-        return AppConfig.from_dict(data)
+        config = AppConfig.from_dict(data)
+        if isinstance(data, dict) and "github_token" in data:
+            # Drop only the obsolete credential, preserving even unrecognized settings.
+            del data["github_token"]
+            try:
+                _write_config(data)
+            except OSError:
+                logging.getLogger(__name__).warning(
+                    "No se pudo retirar la credencial obsoleta de la configuración"
+                )
+        return config
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     cfg = AppConfig()
     save_config(cfg)
@@ -107,6 +116,10 @@ def load_config() -> AppConfig:
 def save_config(config: AppConfig) -> None:
     """Persist configuration to disk."""
 
+    _write_config(asdict(config))
+
+
+def _write_config(data: dict) -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     temporary_path = None
     try:
@@ -114,7 +127,7 @@ def save_config(config: AppConfig) -> None:
             mode="w", encoding="utf-8", dir=CONFIG_DIR, delete=False
         ) as fh:
             temporary_path = Path(fh.name)
-            json.dump(asdict(config), fh, indent=2)
+            json.dump(data, fh, indent=2)
         temporary_path.replace(CONFIG_FILE)
     finally:
         if temporary_path is not None:

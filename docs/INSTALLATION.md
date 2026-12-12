@@ -12,11 +12,23 @@ Descarga la version mas reciente desde GitHub Releases:
 
 ## Actualizaciones automáticas
 
-En una instalación portátil, abre **Configuración → Actualizaciones** en el modo avanzado y pulsa **Buscar actualizaciones**. Moviu muestra el progreso mientras descarga el binario correspondiente al sistema, verifica su tamaño y SHA-256 y prueba que pueda cargar sus dependencias. Solo entonces cierra la aplicación, reemplaza el ejecutable y vuelve a abrirla.
+Desde la versión 1.10.0, cada vez que abres Moviu se comprueba si hay una versión estable más reciente. La búsqueda y la descarga son públicas. Si hay una actualización, Moviu la descarga, comprueba su integridad con SHA-256 y prueba el arranque antes de reemplazar el ejecutable. La aplicación vuelve a abrirse y retoma el inicio configurado del servidor y el puente USB.
 
-> **Actualización desde v1.4.0 o v1.4.1:** descarga y reemplaza el ejecutable manualmente por `v1.4.2` o una versión posterior una sola vez. Esas versiones antiguas no pueden reiniciar correctamente el proceso de actualización automática. Desde `v1.4.2`, las siguientes actualizaciones sí pueden instalarse automáticamente.
+Si no hay conexión o falla la descarga, Moviu abre la versión instalada. Para volver a intentarlo, en el modo avanzado elige **Configuración → Actualizaciones → Buscar actualizaciones**. Si la nueva versión no consigue iniciar, se recupera el ejecutable anterior.
 
-La actualización automática requiere que Moviu se ejecute desde el binario empaquetado y que su carpeta permita escribir archivos. Si se ejecuta desde el código fuente, la arquitectura no es compatible o el ejecutable está en una carpeta protegida, la aplicación ofrece abrir la descarga manual.
+Si la descarga tarda más de diez segundos y necesitas imprimir, puedes elegir **Abrir sin actualizar**. Moviu volverá a buscar la actualización en el próximo inicio.
+
+Para actualizar automáticamente, usa el ejecutable de Windows o Linux x86-64 en una carpeta donde puedas escribir. Al ejecutar el código fuente o usar una carpeta protegida, el botón de búsqueda ofrece abrir la descarga manual.
+
+### Si falla el buscador de una versión anterior
+
+Este procedimiento también sirve para las versiones 1.4.0 y 1.4.1, que no pueden completar el reinicio automático.
+
+1. Descarga el archivo de Windows o Linux desde los enlaces de arriba.
+2. Espera a que terminen las impresiones y selecciona **Salir** en el icono de Moviu de la bandeja del sistema.
+3. Reemplaza el ejecutable en su carpeta, conserva el nombre del archivo y vuelve a abrirlo. En Linux, dale permiso de ejecución con `chmod +x`.
+
+Solo hace falta hacerlo una vez. Se conservan las impresoras, la clave de la API de impresión y las preferencias.
 
 No es obligatorio utilizar un instalador para el modo portátil. Para instalar en una carpeta protegida como `Program Files` sí es necesario un instalador o actualizador firmado que pueda solicitar permisos de administrador; también permite crear accesos directos y ofrecer un desinstalador.
 

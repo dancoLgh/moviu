@@ -1,16 +1,19 @@
 import hashlib
 import os
+import ssl
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 import urllib.request
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest.mock import MagicMock, patch
 
 from moviu_server.updater import (
     CHECKSUM_ASSET_NAME,
+    RELEASES_URL,
+    VERSION_URL,
     WEBSITE_DOWNLOAD_URL,
     UpdateError,
     _SafeRedirectHandler,
@@ -19,6 +22,7 @@ from moviu_server.updater import (
     acknowledge_update_startup,
     check_for_updates,
     download_update,
+    get_latest_release_info,
     is_newer_release,
     launch_self_update,
     select_release_asset,
@@ -31,6 +35,68 @@ WINDOWS_ASSET = "MoviuPrintServer-Windows-x86_64.exe"
 
 
 class UpdateMetadataTests(unittest.TestCase):
+    @patch("moviu_server.updater.urllib.request.build_opener")
+    def test_public_release_discovery_pins_files_and_uses_no_credentials(self, opener):
+        response = opener.return_value.open.return_value.__enter__.return_value
+        response.status = 302
+        response.headers = {"Location": f"{RELEASES_URL}/tag/v1.10.0"}
+        info = get_latest_release_info()
+        self.assertTrue(is_newer_release(info, "1.9.0"))
+        request = opener.return_value.open.call_args.args[0]
+        self.assertEqual(request.full_url, f"{RELEASES_URL}/latest")
+        self.assertIsNone(request.get_header("Authorization"))
+        self.assertEqual(len(info["assets"]), 3)
+        for asset in info["assets"]:
+            self.assertEqual(
+                asset["browser_download_url"],
+                f"{RELEASES_URL}/download/v1.10.0/{asset['name']}",
+            )
+            self.assertNotIn("url", asset)
+
+    @patch("moviu_server.updater.urllib.request.build_opener")
+    def test_public_website_is_an_independent_fallback(self, opener):
+        fallback = MagicMock()
+        response = fallback.__enter__.return_value
+        response.status = 200
+        response.read.return_value = b"v1.10.0\n"
+        opener.return_value.open.side_effect = [TimeoutError(), fallback]
+        info = get_latest_release_info()
+        self.assertEqual(info["tag_name"], "v1.10.0")
+        request = opener.return_value.open.call_args.args[0]
+        self.assertEqual(request.full_url, VERSION_URL)
+        self.assertIsNone(request.get_header("Authorization"))
+        response.read.assert_called_once_with(64)
+
+    @patch("moviu_server.updater.urllib.request.build_opener")
+    def test_offline_or_untrusted_network_reports_a_readable_error(self, opener):
+        for failure, message in (
+            (TimeoutError(), "tardó demasiado"),
+            (ssl.SSLError(), "conexión segura"),
+            (OSError(), "internet"),
+        ):
+            with self.subTest(failure=failure):
+                opener.return_value.open.side_effect = failure
+                with self.assertRaisesRegex(UpdateError, message):
+                    get_latest_release_info()
+
+    @patch("moviu_server.updater.urllib.request.build_opener")
+    def test_rejects_another_repository_and_malformed_or_unstable_tags(self, opener):
+        for redirect in (
+            "https://github.com/other/moviu/releases/tag/v99.0.0",
+            f"{RELEASES_URL}/tag/v2.0.0-rc1",
+            f"{RELEASES_URL}/tag/v2.0.0/other",
+            "https://example.com/v2.0.0",
+        ):
+            with self.subTest(redirect=redirect):
+                first, second = MagicMock(), MagicMock()
+                first.__enter__.return_value.status = 302
+                first.__enter__.return_value.headers = {"Location": redirect}
+                second.__enter__.return_value.status = 200
+                second.__enter__.return_value.read.return_value = b"v1.0.0\nsome other text"
+                opener.return_value.open.side_effect = [first, second]
+                with self.assertRaises(UpdateError):
+                    get_latest_release_info()
+
     @patch("moviu_server.updater.get_latest_release_info")
     def test_new_release_points_to_manual_download_fallback(self, release_info):
         release_info.return_value = {
@@ -53,7 +119,7 @@ class UpdateMetadataTests(unittest.TestCase):
         )
 
     def test_selects_asset_for_supported_platform(self):
-        asset = {"name": WINDOWS_ASSET, "url": "https://api.example/windows"}
+        asset = {"name": WINDOWS_ASSET}
 
         selected = select_release_asset(
             {"assets": [asset]}, platform_name="win32", machine="AMD64"
@@ -75,12 +141,12 @@ class UpdateDownloadTests(unittest.TestCase):
             "assets": [
                 {
                     "name": WINDOWS_ASSET,
-                    "url": "https://api.example/windows",
+                    "browser_download_url": f"{RELEASES_URL}/download/v99.0.0/{WINDOWS_ASSET}",
                     "size": len(self.payload),
                 },
                 {
                     "name": CHECKSUM_ASSET_NAME,
-                    "url": "https://api.example/checksums",
+                    "browser_download_url": f"{RELEASES_URL}/download/v99.0.0/{CHECKSUM_ASSET_NAME}",
                 },
             ],
         }
@@ -105,7 +171,7 @@ class UpdateDownloadTests(unittest.TestCase):
             messages = [call.args[0] for call in progress.call_args_list]
             self.assertEqual(messages[0], "Descargando archivo de verificación...")
             self.assertIn("Verificando integridad SHA-256...", messages)
-            self.assertEqual(messages[-1], "Descarga verificada correctamente")
+            self.assertEqual(messages[-1], "Preparando archivo de instalación...")
 
     @patch("moviu_server.updater._download_asset")
     def test_rejects_binary_with_wrong_checksum(self, download_asset):
@@ -130,15 +196,37 @@ class UpdateDownloadTests(unittest.TestCase):
         progress = MagicMock()
 
         payload = _download_asset(
-            {"url": "https://github.com/download", "size": 6},
+            self.release["assets"][0],
             progress_callback=progress,
         )
 
         self.assertEqual(payload, b"abcdef")
+        request = build_opener.return_value.open.call_args.args[0]
+        self.assertEqual(request.full_url, self.release["assets"][0]["browser_download_url"])
+        self.assertIsNone(request.get_header("Authorization"))
         self.assertEqual(
             [call.args for call in progress.call_args_list],
             [(3, 6), (6, 6)],
         )
+
+    @patch("moviu_server.updater.urllib.request.build_opener")
+    def test_rejects_truncation_or_oversized_verification_file(self, build_opener):
+        response = build_opener.return_value.open.return_value.__enter__.return_value
+        response.headers = {"Content-Length": "10"}
+        response.read.side_effect = [b"abc", b""]
+        with self.assertRaisesRegex(UpdateError, "tamaño publicado"):
+            _download_asset(self.release["assets"][0])
+        response.headers = {"Content-Length": "1000000"}
+        with self.assertRaisesRegex(UpdateError, "máximo"):
+            _download_asset(self.release["assets"][1])
+
+    def test_ignores_api_asset_urls_and_rejects_other_repositories(self):
+        for asset in (
+            {"url": "https://api.github.com/asset/1"},
+            {"browser_download_url": "https://github.com/other/repo/releases/download/v1.0.0/file"},
+        ):
+            with self.assertRaisesRegex(UpdateError, "versiones públicas"):
+                _download_asset(asset)
 
 
 class SelfUpdateInstallerTests(unittest.TestCase):
@@ -217,10 +305,12 @@ class SelfUpdateInstallerTests(unittest.TestCase):
         command = popen.call_args.args[0]
         self.assertEqual(command[0], "powershell.exe")
         self.assertTrue(command[-1].endswith(".ps1"))
+        self.addCleanup(Path(command[-1]).unlink, missing_ok=True)
         script = Path(command[-1]).read_text(encoding="utf-8-sig")
         self.assertIn("José", script)
         self.assertIn("La nueva versión no confirmó el arranque", script)
         self.assertIn("if ($backupCreated)", script)
+        self.assertIn("$env:MOVIU_UPDATE_ROLLED_BACK = '1'", script)
         reset_environment = "$env:PYINSTALLER_RESET_ENVIRONMENT = '1'"
         self.assertIn(reset_environment, script)
         self.assertLess(
@@ -230,10 +320,10 @@ class SelfUpdateInstallerTests(unittest.TestCase):
 
     def test_linux_restarts_use_a_fresh_pyinstaller_environment(self):
         script = _linux_update_script(
-            Path("/opt/moviu/MoviuPrintServer"),
-            Path("/opt/moviu/.moviu-update.bin"),
-            Path("/tmp/moviu-ready"),
-            Path("/tmp/moviu-armed"),
+            PurePosixPath("/opt/moviu/MoviuPrintServer"),
+            PurePosixPath("/opt/moviu/.moviu-update.bin"),
+            PurePosixPath("/tmp/moviu-ready"),
+            PurePosixPath("/tmp/moviu-armed"),
             "a" * 32,
             123,
         )
@@ -287,7 +377,7 @@ class SelfUpdateInstallerTests(unittest.TestCase):
             marker = directory / "started.txt"
             executable = directory / "MoviuPrintServer"
             staged = directory / ".moviu-update.bin"
-            original = f"#!/bin/sh\nprintf old > {marker}\n"
+            original = f'#!/bin/sh\nprintf "old:%s" "$MOVIU_UPDATE_ROLLED_BACK" > {marker}\n'
             executable.write_text(original, encoding="utf-8")
             staged.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
             executable.chmod(0o755)
@@ -308,7 +398,7 @@ class SelfUpdateInstallerTests(unittest.TestCase):
                 time.sleep(0.05)
 
             self.assertEqual(executable.read_text(encoding="utf-8"), original)
-            self.assertEqual(marker.read_text(encoding="utf-8"), "old")
+            self.assertEqual(marker.read_text(encoding="utf-8"), "old:1")
 
     @patch("moviu_server.updater.tempfile.NamedTemporaryFile", side_effect=OSError("full"))
     def test_helper_creation_failure_is_reported_as_update_error(self, _temporary_file):
@@ -344,10 +434,7 @@ class SelfUpdateInstallerTests(unittest.TestCase):
                 self.assertEqual(marker.read_text(encoding="ascii"), "b" * 32)
 
     def test_redirect_handler_rejects_non_github_destination(self):
-        request = urllib.request.Request(
-            "https://api.github.com/repos/dancoLgh/moviu/releases/assets/1",
-            headers={"Authorization": "Bearer secret"},
-        )
+        request = urllib.request.Request(f"{RELEASES_URL}/download/v1.0.0/{WINDOWS_ASSET}")
 
         with self.assertRaisesRegex(UpdateError, "destino no permitido"):
             _SafeRedirectHandler().redirect_request(
@@ -359,11 +446,8 @@ class SelfUpdateInstallerTests(unittest.TestCase):
                 "https://example.com/update.exe",
             )
 
-    def test_redirect_handler_strips_token_when_github_origin_changes(self):
-        request = urllib.request.Request(
-            "https://api.github.com/repos/dancoLgh/moviu/releases/assets/1",
-            headers={"Authorization": "Bearer secret"},
-        )
+    def test_redirect_handler_accepts_public_github_downloads(self):
+        request = urllib.request.Request(f"{RELEASES_URL}/download/v1.0.0/{WINDOWS_ASSET}")
 
         redirected = _SafeRedirectHandler().redirect_request(
             request,

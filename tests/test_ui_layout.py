@@ -11,6 +11,15 @@ def descendants(parent):
 
 
 class ConfigurationLayoutTests(DesktopWindowTestCase):
+    def test_updates_have_a_manual_action_without_a_credential_field(self):
+        app = self.make_app("advanced")
+        widgets = list(descendants(app.pages["settings"]))
+        self.assertEqual(app.update_button.cget("text"), "Buscar actualizaciones")
+        self.assertFalse(any(isinstance(w, ttk.Entry) for w in widgets))
+        self.assertFalse(any(
+            "token" in str(w.cget("text")).lower() for w in widgets if isinstance(w, ttk.Label)
+        ))
+
     def test_each_setting_is_editable_on_its_own_page_only(self):
         app = self.make_app("advanced")
         groups = {
@@ -20,7 +29,7 @@ class ConfigurationLayoutTests(DesktopWindowTestCase):
                 app.bridge_port_var, app.bridge_printer_var, app.bridge_autostart_var,
             ),
             "connection": (app.host_var, app.port_var, app.allow_without_api_key_var),
-            "settings": (app.auto_start_var, app.server_autostart_var, app.github_token_var),
+            "settings": (app.auto_start_var, app.server_autostart_var),
         }
         owners = {}
         for name, page in app.pages.items():

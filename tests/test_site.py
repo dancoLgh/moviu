@@ -73,6 +73,7 @@ class GitHubPagesTest(unittest.TestCase):
     def test_displayed_release_matches_application_version(self) -> None:
         self.assertIn(f"Versión actual <strong>v{VERSION}</strong>", self.html)
         self.assertIn(f"Moviu Print Server <strong>v{VERSION}</strong>", self.html)
+        self.assertEqual((SITE / "version.txt").read_text(encoding="ascii").strip(), f"v{VERSION}")
 
     def test_core_message_is_present(self) -> None:
         plain_text = re.sub(r"<[^>]+>", " ", self.html).lower()

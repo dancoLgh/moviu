@@ -60,7 +60,9 @@ from .ui_state import (
     tooltip_coordinates,
 )
 from .updater import (
+    RELEASES_URL,
     WEBSITE_DOWNLOAD_URL,
+    UpdateError,
     acknowledge_update_startup,
     download_update,
     get_latest_release_info,
@@ -72,7 +74,6 @@ from .updater import (
 )
 
 CHANGELOG_PATH = Path(__file__).resolve().parent.parent / "CHANGELOG.md"
-RELEASES_URL = "https://github.com/dancoLgh/moviu/releases"
 
 
 def _suppress_windows_connection_reset_noise() -> None:
@@ -370,8 +371,9 @@ class DesktopApp:
         self.ui_callback_queue: SimpleQueue[Callable[[], None]] = SimpleQueue()
         self._closing = False
         self._update_busy = False
+        self._startup_panel: UpdateProgressPanel | None = None
         self._staged_update_path: Path | None = None
-        self._update_dialog: UpdateProgressDialog | None = None
+        self._update_dialog: UpdateProgressDialog | UpdateProgressPanel | None = None
         self._update_install_lock = threading.Lock()
         self._update_thread: threading.Thread | None = None
         self._server_start_token: object | None = None
@@ -388,13 +390,46 @@ class DesktopApp:
             on_exit=lambda: self._queue_ui_callback(self._do_exit),
         )
         self._check_single_instance()
+        self._begin_startup()
+
+    def _begin_startup(self) -> None:
+        # A helper restart completes this launch. A rollback must not retry in a loop.
+        replaced = bool(os.environ.get("MOVIU_UPDATE_READY_FILE"))
+        restored = os.environ.pop("MOVIU_UPDATE_ROLLED_BACK", "") == "1"
+        if replaced or restored:
+            self._start_configured_app()
+            acknowledge_update_startup()
+            if restored:
+                self._set_update_status(f"Se restauró v{VERSION}")
+                logging.warning("Se restauró la versión anterior de Moviu")
+            return
+
+        if getattr(sys, "frozen", False):
+            # Wait before accepting print jobs or letting the user edit settings.
+            self.viewport.pack_forget()
+            self._startup_panel = UpdateProgressPanel(self.root)
+            self._startup_panel.pack(expand=True)
+            self._background_update_check()
+        else:
+            self._start_configured_app()
+            self.root.after(3000, self._background_update_check)
+
+    def _finish_startup_check(self) -> None:
+        if self._startup_panel is None or self._closing:
+            return
+        self._startup_panel.destroy()
+        self._startup_panel = None
+        self._update_dialog = None
+        self.viewport.pack(fill=tk.BOTH, expand=True)
+        self._start_configured_app()
+
+    def _start_configured_app(self) -> None:
         if self.config.setup_completed:
             self._apply_autostart(self.config.auto_start, notify=False)
             self._maybe_autostart_server()
             self._maybe_autostart_bridge()
         else:
             self.root.after_idle(self.open_setup_wizard)
-        acknowledge_update_startup()
 
     def _set_window_icon(self) -> None:
         """Apply the branded icon to the Tk window and Windows taskbar."""
@@ -471,7 +506,6 @@ class DesktopApp:
         self.bridge_printer_var = tk.StringVar(value=self.config.usb_bridge_printer)
         self.bridge_autostart_var = tk.BooleanVar(value=self.config.usb_bridge_autostart)
         self.bridge_status_var = tk.StringVar(value="Puente detenido")
-        self.github_token_var = tk.StringVar(value=self.config.github_token)
         self.available_printers: list[str] = []
         self.help_tooltips: list[HelpTooltip] = []
         display_host = self.config.host if self.config.host != "0.0.0.0" else get_local_ip()
@@ -552,7 +586,6 @@ class DesktopApp:
         self.refresh_printers(initial=True)
         self._refresh_activity_summary()
         self._poll_background_events()
-        self.root.after(3000, self._background_update_check)
 
     def _build_sidebar(self) -> None:
         sidebar = ttk.Frame(self.layout_shell, style="Surface.TFrame", padding=(14, 22))
@@ -993,14 +1026,15 @@ class DesktopApp:
         updates = self._section(right, "Actualizaciones")
         self.update_status_var = tk.StringVar(value=f"Versión instalada: v{VERSION}")
         ttk.Label(updates, textvariable=self.update_status_var, style="InfoBadge.TLabel").pack(anchor="w")
+        ttk.Label(
+            updates, text="Moviu busca e instala actualizaciones al abrirse.",
+            style="Muted.TLabel", wraplength=340,
+        ).pack(anchor="w", pady=(10, 0))
         self.update_button = ttk.Button(
             updates, text="Buscar actualizaciones", command=self._manual_update_check
         )
         self.update_button.pack(fill=tk.X, pady=(16, 6))
         ttk.Button(updates, text="Ver novedades", command=self._show_changelog).pack(fill=tk.X)
-        ttk.Frame(updates, style="Divider.TFrame", height=1).pack(fill=tk.X, pady=16)
-        ttk.Label(updates, text="Token de GitHub (opcional)").pack(anchor="w", pady=(0, 6))
-        ttk.Entry(updates, textvariable=self.github_token_var, show="*").pack(fill=tk.X)
 
     def _build_help_page(self, page: ttk.Frame) -> None:
         page.columnconfigure((0, 1), weight=1, uniform="help")
@@ -1139,30 +1173,38 @@ class DesktopApp:
         self.log_widget.configure(state="disabled")
 
     def _background_update_check(self) -> None:
-        """Check for updates in a background thread."""
-        def _target():
-            info = get_latest_release_info(self.config.github_token)
-            if is_newer_release(info):
-                self.latest_release_info = info
-                version = info.get("tag_name", "")
-                self._queue_ui_callback(
-                    lambda: self._show_available_update(str(version))
-                )
-        
-        threading.Thread(target=_target, daemon=True).start()
+        self._check_for_updates(automatic=True)
 
     def _manual_update_check(self) -> None:
-        """Check for updates without blocking the Tk event loop."""
+        self._check_for_updates(automatic=False)
 
-        if self._update_busy:
+    def _check_for_updates(self, *, automatic: bool) -> None:
+        """Run only one check and ignore late results after startup has continued."""
+        if self._closing or self._update_busy:
             return
         self._set_update_status("Buscando actualizaciones...", busy=True)
-        token = self.github_token_var.get().strip()
+        finished = False
+
+        def _result(info: dict | None, error: Exception | None = None) -> None:
+            nonlocal finished
+            if self._closing or finished:
+                return
+            finished = True
+            self._handle_update_check(info, automatic=automatic, error=error)
+            if automatic and not self._update_busy:
+                self._finish_startup_check()
 
         def _target():
-            info = get_latest_release_info(token)
-            self._queue_ui_callback(lambda: self._handle_update_check(info, token))
+            try:
+                info = get_latest_release_info()
+            except Exception as exc:  # noqa: BLE001
+                self._queue_ui_callback(lambda error=exc: _result(None, error))
+            else:
+                self._queue_ui_callback(lambda: _result(info))
 
+        # DNS and system proxies can outlast a socket timeout.
+        timeout = UpdateError("La consulta tardó demasiado. Vuelve a intentarlo en unos minutos.")
+        self.root.after(6000 if automatic else 12000, lambda: _result(None, timeout))
         threading.Thread(target=_target, daemon=True).start()
 
     def _set_update_status(self, text: str, *, busy: bool | None = None) -> None:
@@ -1174,29 +1216,41 @@ class DesktopApp:
             self.update_button.configure(state="disabled" if self._update_busy else "normal")
 
     def _show_available_update(self, version: str) -> None:
-        self.update_link_var.set(f"Nueva versión disponible: {version}")
-        self._set_update_status(f"Disponible: {version}")
+        self.update_link_var.set(f"Actualizar a {version}")
+        self._set_update_status(f"Disponible: {version}", busy=False)
 
-    def _handle_update_check(self, info: dict | None, token: str) -> None:
+    def _handle_update_check(
+        self, info: dict | None, *, automatic: bool = False, error: Exception | None = None
+    ) -> None:
         if info is None:
-            self._set_update_status("No se pudo consultar GitHub", busy=False)
-            messagebox.showerror(
-                "Actualización",
-                "No se pudo consultar la última versión. Revisa la conexión o el token de GitHub.",
+            self._set_update_status("No se pudo comprobar la versión", busy=False)
+            logging.warning("No se pudo buscar una actualización: %s", error)
+            message = (
+                str(error) if isinstance(error, UpdateError)
+                else "No se pudo consultar la última versión. Revisa tu conexión a internet."
             )
+            if not automatic and messagebox.askyesno(
+                "Actualizaciones", f"{message}\n\n¿Quieres abrir las descargas de Moviu?"
+            ):
+                open_release_page(WEBSITE_DOWNLOAD_URL)
             return
         if not is_newer_release(info):
+            self.latest_release_info = None
+            self.update_link_var.set("")
             self._set_update_status(f"Versión instalada: v{VERSION}", busy=False)
-            messagebox.showinfo("Actualización", "Ya tienes la última versión instalada.")
+            if not automatic:
+                messagebox.showinfo("Actualización", "Ya tienes la última versión instalada.")
             return
 
         self.latest_release_info = info
-        self._update_busy = False
-        version = str(info.get("tag_name", "nueva versión"))
+        version = str(info["tag_name"])
         self._show_available_update(version)
         supported, reason = self_update_support()
         if not supported:
-            if messagebox.askyesno(
+            if automatic:
+                self._set_update_status(f"Descarga manual: {version}")
+                logging.info("Actualización manual a %s. %s", version, reason)
+            elif messagebox.askyesno(
                 "Actualización disponible",
                 f"Hay una nueva versión disponible: {version}.\n\n{reason}.\n"
                 "¿Deseas abrir la descarga manual?",
@@ -1204,38 +1258,66 @@ class DesktopApp:
                 open_release_page(WEBSITE_DOWNLOAD_URL)
             return
 
-        if messagebox.askyesno(
+        if automatic or messagebox.askyesno(
             "Instalar actualización",
             f"Se descargará y verificará {version}. Después Moviu se cerrará, "
             "reemplazará el ejecutable y volverá a abrirse.\n\n¿Continuar?",
         ):
-            self._download_and_install_update(info, token)
+            self._download_and_install_update(info)
 
-    def _download_and_install_update(self, info: dict, token: str) -> None:
-        version = str(info.get("tag_name", "nueva versión"))
+    def _download_and_install_update(self, info: dict) -> None:
+        version = str(info["tag_name"])
         self._set_update_status(f"Descargando {version}...", busy=True)
         self._show_update_progress(version)
         target_dir = Path(sys.executable).resolve().parent
+        deferred = threading.Event()
+        downloading = True
+
+        def _defer_download() -> None:
+            # On a slow connection, let the operator start printing immediately.
+            with self._update_install_lock:
+                if not downloading or self._closing:
+                    return
+                deferred.set()
+            self._set_update_status("Actualización pospuesta", busy=False)
+            self._finish_startup_check()
+
+        panel = self._startup_panel
+        if panel is not None:
+            panel.offer_deferral(_defer_download)
 
         def _report_progress(message: str, completed: int, total: int | None) -> None:
+            if deferred.is_set():
+                raise UpdateError("Actualización pospuesta")
             self._queue_ui_callback(
-                lambda: self._update_progress_dialog(message, completed, total)
+                lambda: None if deferred.is_set() else self._update_progress_dialog(message, completed, total)
             )
 
         def _target():
+            nonlocal downloading
             try:
                 staged_path = download_update(
                     info,
                     target_dir,
-                    token,
                     progress_callback=_report_progress,
                 )
             except Exception as exc:  # noqa: BLE001
-                self._queue_ui_callback(lambda error=exc: self._show_update_error(error))
+                self._queue_ui_callback(
+                    lambda error=exc: None if deferred.is_set() else self._show_update_error(error)
+                )
                 return
             with self._update_install_lock:
+                downloading = False
+                if deferred.is_set():
+                    try:
+                        staged_path.unlink(missing_ok=True)
+                    except OSError:
+                        logging.warning("No se pudo eliminar la descarga temporal")
+                    return
                 self._staged_update_path = staged_path
                 closing = self._closing
+            if panel is not None:
+                self._queue_ui_callback(panel.hide_deferral)
             if closing:
                 self._cleanup_staged_update()
                 return
@@ -1259,6 +1341,10 @@ class DesktopApp:
         self._update_thread.start()
 
     def _show_update_progress(self, version: str) -> None:
+        if self._startup_panel is not None:
+            self._startup_panel.begin_install(version)
+            self._update_dialog = self._startup_panel
+            return
         if self._update_dialog is not None:
             try:
                 self._update_dialog.destroy()
@@ -1274,13 +1360,19 @@ class DesktopApp:
 
     def _show_update_error(self, error: Exception) -> None:
         self._set_update_status("La actualización no pudo instalarse", busy=False)
+        logging.warning("No se pudo instalar la actualización: %s", error)
+        if self._startup_panel is not None:
+            self._finish_startup_check()
+            return
         if self._update_dialog is not None:
-            self._update_dialog.fail(str(error))
-        messagebox.showerror(
+            self._update_dialog.destroy()
+            self._update_dialog = None
+        if messagebox.askyesno(
             "Error de actualización",
-            f"{error}\n\nPuedes descargar la versión manualmente desde la web de Moviu.",
-            parent=self._update_dialog or self.root,
-        )
+            f"{error}\n\n¿Quieres abrir las descargas de Moviu?",
+            parent=self.root,
+        ):
+            open_release_page(WEBSITE_DOWNLOAD_URL)
 
     def _finish_update_install(self, version: str) -> None:
         self._set_update_status(f"Instalando {version}...")
@@ -1293,7 +1385,7 @@ class DesktopApp:
             return
         info = getattr(self, "latest_release_info", None)
         if info is not None:
-            self._handle_update_check(info, self.github_token_var.get().strip())
+            self._handle_update_check(info)
         else:
             self._manual_update_check()
 
@@ -1406,7 +1498,6 @@ class DesktopApp:
             (self.bridge_printer_var, candidate.usb_bridge_printer),
             (self.bridge_autostart_var, candidate.usb_bridge_autostart),
             (self.server_autostart_var, candidate.server_autostart),
-            (self.github_token_var, candidate.github_token),
             (self.default_interface_mode_var, candidate.default_interface_mode),
         ):
             variable.set(value)
@@ -1481,7 +1572,6 @@ class DesktopApp:
                 raise ValueError("El puerto del puente coincide con un puerto del servidor")
             usb_bridge_printer = self.bridge_printer_var.get()
             usb_bridge_autostart = self.bridge_autostart_var.get()
-            github_token = self.github_token_var.get()
 
             # Stop old listeners before changing authentication or network scope.
             running_bridge = self.bridge_controller.server if scope_changed else None
@@ -1511,7 +1601,6 @@ class DesktopApp:
             self.config.usb_bridge_port = usb_bridge_port
             self.config.usb_bridge_printer = usb_bridge_printer
             self.config.usb_bridge_autostart = usb_bridge_autostart
-            self.config.github_token = github_token
             save_config(self.config)
             self._update_access_controls()
             self._apply_autostart(self.config.auto_start, notify=notify)
@@ -2132,59 +2221,62 @@ class DesktopApp:
                 logging.info("Autoinicio %s", estado)
 
 
-class UpdateProgressDialog(tk.Toplevel):
-    """Show download, verification, and installation progress."""
+class UpdateProgressPanel(ttk.Frame):
+    """Shared progress card for startup and on-demand updates."""
 
-    def __init__(self, parent: tk.Misc, version: str) -> None:
-        super().__init__(parent)
-        self.title("Actualizando Moviu")
-        self.geometry("500x245")
-        self.resizable(False, False)
-        follow_background(self)
-        self.transient(parent)
-        self.grab_set()
-        self.protocol("WM_DELETE_WINDOW", lambda: None)
-        self._indeterminate = False
+    def __init__(self, parent: tk.Misc) -> None:
+        super().__init__(parent, style="Card.TFrame", padding=28)
+        self._icon = ImageTk.PhotoImage(load_app_icon(40), master=self)
+        self.title_var = tk.StringVar(self, value="Moviu Print Server")
+        header = ttk.Frame(self, style="Surface.TFrame")
+        header.pack(anchor="w", pady=(0, 24))
+        ttk.Label(header, image=self._icon).pack(side=tk.LEFT, padx=(0, 12))
+        ttk.Label(header, textvariable=self.title_var, style="HeroTitle.TLabel").pack(anchor="w")
+        ttk.Label(header, text=f"Versión instalada  ·  v{VERSION}", style="BrandMeta.TLabel").pack(anchor="w")
 
-        frame = ttk.Frame(self, style="Surface.TFrame", padding=24)
-        frame.pack(fill=tk.BOTH, expand=True, padx=1, pady=1)
+        self.status_var = tk.StringVar(self, value="Buscando actualizaciones…")
         ttk.Label(
-            frame,
-            text="ACTUALIZACIÓN SEGURA",
-            style="Status.TLabel",
-        ).pack(anchor="w")
-        ttk.Label(
-            frame,
-            text=f"Instalando {version}",
-            style="HeroTitle.TLabel",
-        ).pack(anchor="w", pady=(5, 16))
-
-        self.status_var = tk.StringVar(value="Preparando descarga...")
-        ttk.Label(
-            frame,
+            self,
             textvariable=self.status_var,
             style="BodyStrong.TLabel",
         ).pack(anchor="w")
         self.progress = ttk.Progressbar(
-            frame,
+            self,
             mode="indeterminate",
             style="Update.Horizontal.TProgressbar",
             length=440,
         )
         self.progress.pack(fill=tk.X, pady=(12, 8))
-        self.detail_var = tk.StringVar(
-            value="Moviu comprobará el tamaño y la firma SHA-256 antes de instalar."
-        )
+        self.detail_var = tk.StringVar(self)
         ttk.Label(
-            frame,
+            self,
             textvariable=self.detail_var,
             style="Muted.TLabel",
             wraplength=440,
         ).pack(anchor="w")
-        self.close_button = ttk.Button(frame, text="Cerrar", command=self.destroy)
-
-        self.progress.start(12)
+        self.progress.start(20)
         self._indeterminate = True
+        self._defer_timer: str | None = None
+
+    def begin_install(self, version: str) -> None:
+        self.title_var.set(f"Instalando {version}")
+        self.status_var.set("Preparando descarga…")
+        self.detail_var.set("Moviu comprobará el archivo antes de instalarlo.")
+
+    def offer_deferral(self, command: Callable[[], None]) -> None:
+        self._defer = ttk.Button(self, text="Abrir sin actualizar", command=command)
+        self._defer_timer = self.after(10000, lambda: self._defer.pack(anchor="e", pady=(14, 0)))
+
+    def hide_deferral(self) -> None:
+        if self._defer_timer is not None:
+            self.after_cancel(self._defer_timer)
+            self._defer_timer = None
+            self._defer.destroy()
+
+    def destroy(self) -> None:
+        self.hide_deferral()
+        self.progress.stop()
+        super().destroy()
 
     def set_progress(self, message: str, completed: int, total: int | None) -> None:
         self.status_var.set(message)
@@ -2202,7 +2294,7 @@ class UpdateProgressDialog(tk.Toplevel):
 
         self.progress.configure(mode="indeterminate")
         if not self._indeterminate:
-            self.progress.start(12)
+            self.progress.start(20)
             self._indeterminate = True
         self.detail_var.set("No cierres Moviu mientras termina esta etapa.")
 
@@ -2214,15 +2306,27 @@ class UpdateProgressDialog(tk.Toplevel):
         self.status_var.set("Actualización verificada y lista para instalar")
         self.detail_var.set("Moviu se cerrará y volverá a abrirse con la nueva versión.")
 
-    def fail(self, message: str) -> None:
-        if self._indeterminate:
-            self.progress.stop()
-            self._indeterminate = False
-        self.progress.configure(mode="determinate", maximum=1, value=0)
-        self.status_var.set("No se pudo instalar la actualización")
-        self.detail_var.set(message)
-        self.protocol("WM_DELETE_WINDOW", self.destroy)
-        self.close_button.pack(anchor="e", pady=(14, 0))
+
+class UpdateProgressDialog(tk.Toplevel):
+    """Show progress for an update requested from Settings."""
+
+    def __init__(self, parent: tk.Misc, version: str) -> None:
+        super().__init__(parent)
+        self.title("Actualizando Moviu")
+        self.resizable(False, False)
+        follow_background(self)
+        self.transient(parent)
+        self.panel = UpdateProgressPanel(self)
+        self.panel.pack(fill=tk.BOTH, expand=True)
+        self.panel.begin_install(version)
+        self.grab_set()
+        self.protocol("WM_DELETE_WINDOW", lambda: None)
+
+    def set_progress(self, message: str, completed: int, total: int | None) -> None:
+        self.panel.set_progress(message, completed, total)
+
+    def complete(self) -> None:
+        self.panel.complete()
 
 
 class ReleaseNotesDialog(tk.Toplevel):

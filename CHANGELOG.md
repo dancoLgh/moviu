@@ -2,6 +2,16 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [1.10.0] - 2026-12-12
+
+### Actualizaciones
+- Al abrir Moviu en Windows o Linux, la aplicación busca una versión estable más reciente y la instala automáticamente antes de iniciar los servicios de impresión.
+- La búsqueda usa las versiones públicas de GitHub y tiene una segunda vía en la web de Moviu. Se eliminó el campo del token de GitHub y se retira la credencial guardada al cargar los ajustes.
+- Si la consulta o la descarga fallan, Moviu sigue funcionando con la versión instalada. Puedes volver a intentarlo desde **Configuración → Actualizaciones**.
+- La instalación verifica el archivo con SHA-256 y prueba el arranque. Si la nueva versión no inicia, Moviu restaura la anterior sin repetir la instalación en ese reinicio.
+
+Si el buscador de una versión anterior falla, sal de Moviu desde la bandeja del sistema y reemplaza el ejecutable una vez con la [descarga para Windows](https://github.com/dancoLgh/moviu/releases/latest/download/MoviuPrintServer-Windows-x86_64.exe) o [para Linux](https://github.com/dancoLgh/moviu/releases/latest/download/MoviuPrintServer-Linux-x86_64). Se conservan las preferencias y las impresoras.
+
 ## [1.9.0] - 2026-12-12
 
 ### Apariencia

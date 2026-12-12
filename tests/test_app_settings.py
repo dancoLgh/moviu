@@ -42,7 +42,6 @@ def make_app(server_running: bool) -> DesktopApp:
     app.bridge_port_var = Value("9100")
     app.bridge_printer_var = Value("")
     app.bridge_autostart_var = Value(False)
-    app.github_token_var = Value("")
     app._apply_autostart = MagicMock()
     app._update_endpoint_url = MagicMock()
     app.stop_server = MagicMock(return_value=True)

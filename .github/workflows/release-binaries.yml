@@ -79,11 +79,11 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
 
-      - name: Test the Windows appearance controls
+      - name: Test Windows appearance, settings and updates
         if: runner.os == 'Windows'
         env:
           PYSTRAY_BACKEND: dummy
-        run: python -m unittest tests.test_appearance -v
+        run: python -m unittest tests.test_appearance tests.test_config tests.test_app_update tests.test_updater -v
 
       - name: Build executable
         run: python -m PyInstaller --clean --noconfirm MoviuPrintServer.spec
@@ -100,6 +100,11 @@ jobs:
           if ($process.ExitCode -ne 0) {
             throw "Packaged executable self-test failed with exit code $($process.ExitCode)"
           }
+
+      - name: Verify Windows executable replacement and restart
+        if: runner.os == 'Windows'
+        timeout-minutes: 4
+        run: python -m tests.smoke_windows_update dist/MoviuPrintServer.exe
 
       - name: Smoke-test Linux executable
         if: runner.os == 'Linux'
