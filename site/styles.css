@@ -247,6 +247,7 @@ h1 em { font-style: normal; color: var(--blue); }
 .signal-label {
   position: absolute;
   display: inline-flex;
+  white-space: nowrap;
   gap: .65em;
   align-items: center;
   font-size: clamp(12px, 1.1vw, 15px);
