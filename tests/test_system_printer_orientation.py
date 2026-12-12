@@ -2,7 +2,10 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import fitz
+
 from moviu_server import system_printer
+from tests.test_documents import pdf
 
 
 class SystemPrinterOrientationTests(unittest.TestCase):
@@ -28,9 +31,8 @@ class SystemPrinterOrientationTests(unittest.TestCase):
             patch.object(system_printer, 'win32ui', ui),
             patch.object(system_printer, 'win32gui', gui),
             patch.object(system_printer, 'ImageWin', Mock()),
-            patch.object(system_printer, '_render_pdf_to_images', return_value=[SimpleNamespace(size=(600, 800))]),
         ):
-            result = system_printer.print_pdf_to_system_printer(b'%PDF', 'Brother', **options)
+            result = system_printer.print_pdf_to_system_printer(pdf((60, 80)), 'Brother', **options)
         dc.EndDoc.assert_called_once()
         dc.DeleteDC.assert_called_once()
         return result, devmode, gui, printer, ui
@@ -71,6 +73,26 @@ class SystemPrinterOrientationTests(unittest.TestCase):
         _, _, gui, _, ui = self.print_job()
         gui.CreateDC.assert_not_called()
         ui.CreateDC.return_value.CreatePrinterDC.assert_called_once_with('Brother')
+
+    def test_system_pdf_only_rasterizes_the_requested_page(self):
+        data = pdf(*[(72, 36)] * 101)
+        original = fitz.Page.get_pixmap
+        with patch.object(fitz.Page, "get_pixmap", autospec=True, side_effect=original) as render:
+            with system_printer.driver_pdf_pages(data, 144) as (count, images):
+                self.assertEqual(count, 101)
+                render.assert_not_called()
+                self.assertEqual(next(images).size, (144, 72))
+                self.assertEqual(render.call_count, 1)
+                self.assertEqual(next(images).size, (144, 72))
+                self.assertEqual(render.call_count, 2)
+            self.assertEqual(render.call_count, 2)
+
+    def test_oversized_last_page_is_detected_before_first_page_is_rendered(self):
+        with patch.object(fitz.Page, "get_pixmap") as render:
+            with self.assertRaises(system_printer.SystemPrinterError):
+                with system_printer.driver_pdf_pages(pdf((72, 36), (3000, 3000)), 600):
+                    self.fail("Se aceptó un PDF demasiado grande")
+            render.assert_not_called()
 
     def test_invalid_orientation_fails_before_printing(self):
         with self.assertRaisesRegex(system_printer.SystemPrinterError, 'orientation'):

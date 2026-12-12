@@ -22,7 +22,7 @@ from .documents import DocumentError, decode_pdf_data, render_image, render_pdf,
 from .escpos import image_to_escpos
 from .html_renderer import html_to_image
 from .labels import LabelError, encode_label
-from .system_printer import SystemPrinterError, print_raw_to_system_printer
+from .system_printer import SystemPrinterError, driver_pdf_pages, print_raw_to_system_printer
 from .tickets import TicketError, render_text, render_ticket
 
 
@@ -44,6 +44,7 @@ class PrintJob:
     gamma: Optional[int] = None
     cut_margin_lines: Optional[int] = None
     native_pdf: bool = False
+    driver_dpi: int | None = None
 
 
 class PrinterError(RuntimeError):
@@ -165,6 +166,8 @@ class PrintProcessor:
             response["port"] = target_port
             if job.native_pdf and not simulate:
                 response["message"] = f"PDF enviado directamente a {target_host}:{target_port}"
+        if preview.get("pages"):
+            response["pages"] = preview["pages"]
         if preview_data:
             response["preview"] = preview_data
         return response
@@ -172,7 +175,7 @@ class PrintProcessor:
     def _build_payload(self, job: PrintJob) -> tuple[bytes, dict]:
         try:
             return self._encode(job)
-        except (CodeError, DocumentError, LabelError, TicketError) as exc:
+        except (CodeError, DocumentError, LabelError, SystemPrinterError, TicketError) as exc:
             raise PrinterError(str(exc)) from exc
 
     def _encode(self, job: PrintJob) -> tuple[bytes, dict]:
@@ -199,6 +202,10 @@ class PrintProcessor:
             return payload, {"text": text, "encoding": (job.code_page or "latin-1").strip().lower()}
         elif mode == "pdf":
             data = decode_pdf_data(content)
+            if job.driver_dpi is not None:
+                # Preview a named Windows queue without connecting to its driver.
+                with driver_pdf_pages(data, job.driver_dpi) as (count, _):
+                    return data, {"pdf": True, "pages": count}
             if job.native_pdf:
                 return data, {"pdf": True}
             image = render_pdf(data, self.width)

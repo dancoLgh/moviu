@@ -97,7 +97,7 @@ Los campos opcionales pueden ser `null` según el destino y el modo.
 | `host`, `port` | string, int | Destino TCP |
 | `printer` | string | Nombre de la impresora local |
 | `bytes` | int | Tamaño en bytes del trabajo preparado |
-| `pages` | int | Páginas impresas con el controlador de Windows |
+| `pages` | int | Páginas del PDF para el controlador de Windows, también en simulación |
 | `paper_size`, `orientation` | string | Tamaño y orientación solicitados para PDF local |
 | `paper_width_mm`, `paper_height_mm` | float | Medidas personalizadas del papel en mm |
 | `message` | string | Mensaje descriptivo |
@@ -316,11 +316,11 @@ Envía el PDF en base64 o como URI `data:application/pdf;base64,`. En todas las 
 | TCP explícito o de la configuración | `true` | Envía el PDF original al destino |
 | Puente USB predeterminado sin destino explícito | Cualquier valor | Convierte el PDF a ESC/POS y lo envía a la cola del puente |
 
-Activa `raw_mode` únicamente si la impresora interpreta PDF nativo. Con `simulate: true`, un PDF nativo o con `printer.name` explícito se conserva como `.pdf` en `preview.payload_path`. Esta simulación omite la conexión y el controlador, por lo que tampoco comprueba las opciones del controlador.
+Activa `raw_mode` únicamente si la impresora interpreta PDF nativo. Con `simulate: true`, un PDF nativo o con `printer.name` explícito se conserva como `.pdf` en `preview.payload_path`. La simulación omite la conexión y el controlador. Con `printer.name` y `raw_mode: false`, comprueba que el documento se pueda abrir, valida las opciones de papel y devuelve el número de páginas. Solo el equipo de destino puede confirmar si admite esas opciones.
 
 **En una térmica**, el renderizado admite hasta 100 páginas sin contraseña. Cada página respeta su área visible, orientación y proporciones. Moviu une las páginas en orden y realiza un solo corte. La salida térmica de `pdf`, `image`, `hybrid` y `svg` admite hasta 4096 puntos de ancho, 32.768 filas y 16 millones de píxeles en total.
 
-**Con el controlador de Windows**, elige `paper_size` (`A3`, `A4`, `A5`, `A6`, `Letter`, `Carta`, `Legal`, `Oficio`, `Tabloid`, `Ledger`, `Statement`, `Executive`, `B4`, `B5` o código numérico `DMPAPER`) o las dos medidas en milímetros. `orientation` se aplica solo al trabajo actual. El controlador determina los tamaños disponibles.
+**Con el controlador de Windows**, elige `paper_size` (`A3`, `A4`, `A5`, `A6`, `Letter`, `Carta`, `Legal`, `Oficio`, `Tabloid`, `Ledger`, `Statement`, `Executive`, `B4`, `B5` o código numérico `DMPAPER`) o las dos medidas en milímetros. `orientation` se aplica solo al trabajo actual. Moviu procesa cada página por separado. Admite hasta 1000 páginas sin contraseña y 80 millones de píxeles por página a la resolución seleccionada. Si superas este límite, reduce `dpi`. El controlador determina los tamaños disponibles.
 
 <details>
 <summary>Probar un PDF térmico de una página</summary>

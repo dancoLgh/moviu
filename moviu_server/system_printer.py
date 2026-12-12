@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import io
+from collections.abc import Iterator
+from contextlib import contextmanager
 import logging
 import platform
-import tempfile
 from pathlib import Path
 from typing import Optional
+
+from PIL import Image
 
 from .documents import MUPDF_LOCK
 
@@ -137,32 +139,46 @@ def pdf_paper_options(
     return {key: value for key, value in options.items() if value is not None}
 
 
-def _render_pdf_to_images(pdf_data: bytes, dpi: int = 150) -> list:
-    """Render PDF pages to PIL Images using PyMuPDF."""
-    try:
-        import fitz  # PyMuPDF
-    except ImportError as exc:
-        raise SystemPrinterError(
-            "PyMuPDF no está instalado. Ejecuta: pip install pymupdf"
-        ) from exc
+# Enough for A3 at 600 dpi. Bound memory per page independently of page count.
+MAX_DRIVER_PAGE_PIXELS = 80_000_000
+MAX_DRIVER_PAGES = 1000
 
-    from PIL import Image
 
+@contextmanager
+def driver_pdf_pages(pdf_data: bytes, dpi: int) -> Iterator[tuple[int, Iterator[Image.Image]]]:
+    """Preflight all pages, rasterize lazily, and release MuPDF during GDI calls."""
+    import fitz
+
+    doc = None
     try:
-        with MUPDF_LOCK, fitz.open(stream=pdf_data, filetype="pdf") as doc:
-            if doc.needs_pass:
-                raise SystemPrinterError("El PDF requiere una contraseña")
-            if not doc.page_count:
-                raise SystemPrinterError("El PDF no tiene páginas")
-            images = []
-            for page in doc:
-                pix = page.get_pixmap(dpi=dpi, colorspace=fitz.csRGB, alpha=False)
-                images.append(Image.frombytes("RGB", (pix.width, pix.height), pix.samples))
-            return images
-    except SystemPrinterError:
-        raise
-    except Exception as exc:
-        raise SystemPrinterError(f"No se pudo renderizar el PDF: {exc}") from exc
+        try:
+            with MUPDF_LOCK:
+                doc = fitz.open(stream=pdf_data, filetype="pdf")
+                if not doc.is_pdf or doc.needs_pass:
+                    raise SystemPrinterError("El PDF es inválido o requiere una contraseña")
+                count = doc.page_count
+                if not 1 <= count <= MAX_DRIVER_PAGES:
+                    raise SystemPrinterError(f"El PDF debe tener entre 1 y {MAX_DRIVER_PAGES} páginas")
+                matrix = fitz.Matrix(dpi / 72, dpi / 72)
+                for page in doc:
+                    rect = (page.rect * matrix).irect
+                    if rect.is_empty or rect.is_infinite or rect.width * rect.height > MAX_DRIVER_PAGE_PIXELS:
+                        raise SystemPrinterError("La página es demasiado grande para esos DPI")
+        except SystemPrinterError:
+            raise
+        except Exception as exc:
+            raise SystemPrinterError("No se pudo abrir el PDF") from exc
+
+        def render(index: int) -> Image.Image:
+            with MUPDF_LOCK:
+                pix = doc[index].get_pixmap(dpi=dpi, colorspace=fitz.csRGB, alpha=False)
+                return Image.frombytes("RGB", (pix.width, pix.height), pix.samples_mv)
+
+        yield count, (render(index) for index in range(count))
+    finally:
+        if doc is not None:
+            with MUPDF_LOCK:
+                doc.close()
 
 
 def print_pdf_to_system_printer(
@@ -223,9 +239,6 @@ def print_pdf_to_system_printer(
 
     if not target_printer:
         raise SystemPrinterError("No hay impresora predeterminada configurada")
-
-    # Render PDF to images
-    images = _render_pdf_to_images(pdf_data, dpi=dpi)
 
     paper_size_code: Optional[int] = None
     custom_paper_width_tenths: Optional[int] = None
@@ -297,6 +310,7 @@ def print_pdf_to_system_printer(
             )
 
     hdc = None
+    started = False
     try:
         # Create device context for printer. PyCDC has no ResetDC in some pywin32 builds,
         # so pass the DEVMODE when creating the underlying Windows DC.
@@ -322,44 +336,48 @@ def print_pdf_to_system_printer(
         printable_width = hdc.GetDeviceCaps(win32con.HORZRES)
         printable_height = hdc.GetDeviceCaps(win32con.VERTRES)
 
-        hdc.StartDoc("Moviu PDF Print")
+        with driver_pdf_pages(pdf_data, dpi) as (page_count, images):
+            hdc.StartDoc("Moviu PDF Print")
+            started = True
 
-        for page_num, img in enumerate(images):
-            hdc.StartPage()
+            for page_num, img in enumerate(images):
+                hdc.StartPage()
 
-            # Scale image to fit the printable area while maintaining aspect ratio
-            img_width, img_height = img.size
-            scale_x = printable_width / img_width
-            scale_y = printable_height / img_height
-            scale = min(scale_x, scale_y)
+                # Scale image to fit the printable area while maintaining aspect ratio
+                img_width, img_height = img.size
+                scale_x = printable_width / img_width
+                scale_y = printable_height / img_height
+                scale = min(scale_x, scale_y)
 
-            new_width = int(img_width * scale)
-            new_height = int(img_height * scale)
+                new_width = int(img_width * scale)
+                new_height = int(img_height * scale)
 
-            # Center the image on the page
-            x_offset = (printable_width - new_width) // 2
-            y_offset = (printable_height - new_height) // 2
+                # Center the image on the page
+                x_offset = (printable_width - new_width) // 2
+                y_offset = (printable_height - new_height) // 2
 
-            # Use ImageWin to draw the image
-            dib = ImageWin.Dib(img)
-            dib.draw(
-                hdc.GetHandleOutput(),
-                (x_offset, y_offset, x_offset + new_width, y_offset + new_height)
-            )
+                # Use ImageWin to draw the image
+                dib = ImageWin.Dib(img)
+                dib.draw(
+                    hdc.GetHandleOutput(),
+                    (x_offset, y_offset, x_offset + new_width, y_offset + new_height)
+                )
 
-            hdc.EndPage()
-            logger.info("Página %d impresa", page_num + 1)
+                hdc.EndPage()
+                del dib, img
+                logger.info("Página %d impresa", page_num + 1)
 
-        hdc.EndDoc()
+            hdc.EndDoc()
+            started = False
         hdc.DeleteDC()
         hdc = None
 
-        logger.info("PDF enviado a %s (%d páginas)", target_printer, len(images))
+        logger.info("PDF enviado a %s (%d páginas)", target_printer, page_count)
         result: dict[str, object] = {
             "status": "sent",
-            "message": f"PDF enviado a {target_printer} ({len(images)} páginas)",
+            "message": f"PDF enviado a {target_printer} ({page_count} páginas)",
             "printer": target_printer,
-            "pages": len(images),
+            "pages": page_count,
         }
         return {**result, **options}
 
@@ -367,6 +385,11 @@ def print_pdf_to_system_printer(
         raise SystemPrinterError(f"Error al imprimir: {exc}") from exc
     finally:
         if hdc is not None:
+            if started:
+                try:
+                    hdc.AbortDoc()
+                except Exception:
+                    logger.warning("No se pudo cancelar el documento PDF", exc_info=True)
             hdc.DeleteDC()
 
 

@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import fitz
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -169,6 +170,18 @@ class PrintFormatTests(unittest.TestCase):
             result = self.api.post("/api/print", json={**job, **options}).json()
             self.assertEqual({key: result[key] for key in options}, options)
             self.assertEqual(result["status"], "simulated")
+            self.assertEqual(result["pages"], 1)
+        self.driver.assert_not_called()
+
+    def test_system_pdf_previews_detect_unreadable_or_oversized_pages_before_printing(self):
+        with fitz.open() as doc:
+            doc.new_page()
+            protected = doc.tobytes(encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="test")
+        job = {"mode": "pdf", "printer": {"name": "Office"}, "simulate": True, "dpi": 600}
+        for data in (b"%PDF broken", protected, pdf((72, 72), (3000, 3000))):
+            response = self.api.post("/api/print", json={**job, "content": b64(data)})
+            self.assertEqual(response.status_code, 400, response.text[:100])
+        self.assertFalse((self.home / "simulated_jobs").exists())
         self.driver.assert_not_called()
 
     def test_default_usb_queue_and_explicit_pdf_override(self):

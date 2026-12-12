@@ -263,13 +263,13 @@ def create_api(config: AppConfig) -> FastAPI:
             code_page=request.code_page,
             gamma=request.gamma,
             cut_margin_lines=request.cut_margin_lines,
-            # A default USB bridge remains a thermal destination. PDF-native
-            # output is selected by an explicit queue or a network RAW job.
-            native_pdf=request.mode == "pdf" and bool(printer_name or (request.raw_mode and not local)),
+            # The default USB bridge remains a thermal destination.
+            native_pdf=request.mode == "pdf" and request.raw_mode and bool(printer_name or not local),
+            driver_dpi=request.dpi if request.mode == "pdf" and printer_name and not request.raw_mode else None,
         )
         try:
             paper = {}
-            if simulate and request.mode == "pdf" and printer_name and not request.raw_mode:
+            if job.driver_dpi is not None:
                 paper = pdf_paper_options(
                     request.paper_size, request.paper_width_mm, request.paper_height_mm, request.orientation
                 )

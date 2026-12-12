@@ -87,7 +87,8 @@ jobs:
           python -m unittest tests.test_appearance tests.test_config
           tests.test_app_update tests.test_updater tests.test_main
           tests.test_codes tests.test_labels tests.test_documents tests.test_tickets
-          tests.test_escpos tests.test_api_pdf_orientation tests.test_print_formats -v
+          tests.test_escpos tests.test_api_pdf_orientation tests.test_print_formats
+          tests.test_system_printer_orientation tests.test_system_printer_raw -v
 
       - name: Build executable
         run: python -m PyInstaller --clean --noconfirm MoviuPrintServer.spec

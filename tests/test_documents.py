@@ -48,10 +48,24 @@ SVG = (
 
 class ImageTests(unittest.TestCase):
     def test_raster_formats_keep_smaller_images_at_native_size(self):
-        for fmt in ("PNG", "JPEG", "WEBP", "AVIF", "GIF", "TIFF", "BMP", "JPEG2000"):
+        for fmt in (
+            "PNG", "JPEG", "WEBP", "AVIF", "GIF", "TIFF", "BMP", "JPEG2000",
+            "DIB", "ICO", "PCX", "PPM", "QOI", "TGA", "XBM",
+        ):
             with self.subTest(fmt=fmt):
-                data = raster(Image.new("RGB", (24, 12), "white"), fmt)
-                self.assertEqual(render_image(b64(data), 384).size, (24, 12))
+                data = raster(Image.new("1" if fmt == "XBM" else "RGB", (32, 32), "black"), fmt)
+                image = render_image(b64(data), 384)
+                self.assertEqual(image.size, (32, 32))
+                self.assertEqual(image.convert("L").getextrema(), (0, 0))
+
+    def test_xpm_palette_on_black_and_white_paper(self):
+        data = (
+            b'/* XPM */\nstatic char *example[]={\n"4 2 2 1",\n'
+            b'". c #000000",\n"+ c #ffffff",\n"++++",\n"...."\n};\n'
+        )
+        image = render_image(b64(data), 384)
+        self.assertEqual(image.size, (4, 2))
+        self.assertEqual(image.convert("L").tobytes(), b"\xff" * 4 + b"\x00" * 4)
 
     def test_transport_encodings_use_the_same_proportional_resize(self):
         raw = raster(Image.new("RGB", (800, 200), "black"))
