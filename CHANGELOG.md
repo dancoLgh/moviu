@@ -2,6 +2,18 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [1.8.0] - 2026-12-12
+
+### Aplicación de escritorio
+- Inicio reúne el estado del servidor, la impresora, la dirección HTTPS y la actividad reciente. El modo fácil permite controlar el servidor y copiar los datos de conexión.
+- Los ajustes se agrupan en Impresoras, Conexión y Configuración. Las preferencias guardadas se conservan al actualizar.
+- Actividad muestra el registro completo. Inicio y el modo fácil resumen los últimos trabajos.
+- El asistente de configuración y el portal de certificados tienen instrucciones más breves. En pantallas pequeñas se puede desplazar la vista para acceder a todos los controles.
+
+### Web y documentación
+- Nueva portada con una vista de la aplicación, descargas para Windows y Linux y un ejemplo de impresión en JavaScript.
+- Guías de instalación, integración y uso en red actualizadas con las nuevas rutas de los ajustes.
+
 ## [1.7.0] - 2026-11-16
 
 ### Añadido

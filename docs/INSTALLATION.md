@@ -12,7 +12,7 @@ Descarga la version mas reciente desde GitHub Releases:
 
 ## Actualizaciones automáticas
 
-En una instalación portátil, abre **Configuración > Actualizaciones** y pulsa **Buscar e instalar actualización**. Moviu muestra el progreso mientras descarga el binario correspondiente al sistema, verifica su tamaño y SHA-256 y prueba que pueda cargar sus dependencias. Solo entonces cierra la aplicación, reemplaza el ejecutable y vuelve a abrirla.
+En una instalación portátil, abre **Configuración → Actualizaciones** en el modo avanzado y pulsa **Buscar actualizaciones**. Moviu muestra el progreso mientras descarga el binario correspondiente al sistema, verifica su tamaño y SHA-256 y prueba que pueda cargar sus dependencias. Solo entonces cierra la aplicación, reemplaza el ejecutable y vuelve a abrirla.
 
 > **Actualización desde v1.4.0 o v1.4.1:** descarga y reemplaza el ejecutable manualmente por `v1.4.2` o una versión posterior una sola vez. Esas versiones antiguas no pueden reiniciar correctamente el proceso de actualización automática. Desde `v1.4.2`, las siguientes actualizaciones sí pueden instalarse automáticamente.
 
@@ -25,7 +25,7 @@ No es obligatorio utilizar un instalador para el modo portátil. Para instalar e
 1. Descarga `MoviuPrintServer-Windows-x86_64.exe`.
 2. Ejecuta la aplicacion. Windows puede solicitar confirmacion la primera vez porque el binario no esta firmado comercialmente.
 3. Configura la impresora y elige el modo de acceso descrito en **Primer inicio**.
-4. Instala el certificado CA en el equipo o los dispositivos que consumirán la API HTTPS y pulsa **Iniciar servidor**.
+4. Instala la CA en los equipos que usarán la API HTTPS. Si el servidor está detenido, pulsa **Iniciar servidor**.
 
 ### Linux
 
@@ -68,29 +68,32 @@ La configuracion, certificados y simulaciones se guardan en `~/.moviu_printer/`.
 
 ## Primer inicio
 
-Si aún no hay una configuración, Moviu abre un asistente:
+En el primer inicio, el asistente ofrece plantillas para impresoras USB en Windows y [configuración manual](#configuración-manual) para impresoras de red o Linux.
+
+### Plantillas para Windows
 
 1. Elige la plantilla **Odoo** o **ChePos**.
 2. Selecciona la impresora instalada en Windows para el puente USB. Si no aparece, instálala y pulsa **Actualizar impresoras**.
-3. Con Odoo, elige **Solo en este equipo** (predeterminado, sin API key) o **Compartir en la red local** (con API key) o **Compartir en la red local sin API key**. ChePos usa siempre este equipo sin clave y omite este paso.
-4. Revisa el resumen y pulsa **Finalizar**. El puente USB y el servidor se activan automáticamente y vuelven a iniciarse al abrir Moviu. Compartir también configura el firewall para la red local; Windows puede solicitar permisos de administrador. Si falla ese paso, la aplicación indica cómo reintentarlo.
+3. Con Odoo, elige **Solo en este equipo** (predeterminado, sin clave), **Red local con API key** o **Red local sin API key**. ChePos usa siempre este equipo sin clave y omite este paso.
+4. Revisa el resumen y pulsa **Finalizar**. El puente USB y el servidor se activan y vuelven a iniciarse al abrir Moviu. Al compartir en red, Windows puede solicitar permisos para configurar el firewall. Si falla, Moviu indica cómo reintentarlo.
 5. Instala la CA local en el equipo o los dispositivos que consumirán la API HTTPS.
 
-El asistente guarda la configuración al finalizar. Si sales antes, vuelve a aparecer en el próximo inicio. Actualizar una instalación existente conserva sus ajustes; puedes abrir el asistente desde **Configuración → Usar plantilla de configuración**.
+Si sales antes de finalizar, el asistente vuelve a aparecer en el próximo inicio. Actualizar Moviu conserva tus ajustes. Para repetir el asistente, entra en **Modo avanzado → Configuración → Plantillas** y pulsa **Usar plantilla de configuración**.
 
-El puente ya está incluido en Moviu: no hay que instalar un programa adicional. Para impresoras de red o Linux, elige **Configuración manual** y sigue estos pasos:
+### Configuración manual
 
-1. Configura el host y puerto de la impresora de red o selecciona una impresora local.
-2. Conserva el puerto API predeterminado `9000` o elige otro disponible.
-3. Elige el modo de acceso en **Conexión** según la tabla siguiente.
-4. Genera los certificados desde la interfaz e instala la CA local en los equipos cliente.
-5. Activa **Simular impresora** para validar la integración sin enviar papel.
-6. Inicia el servidor y utiliza la URL HTTPS mostrada. Copia la API key si el modo elegido la requiere.
+Elige **Configuración manual** en el asistente para abrir **Impresoras**.
+
+1. En **Impresoras → Destino**, indica la IP y el puerto de la impresora.
+2. En **Papel y corte**, ajusta el ancho. Si quieres probar sin gastar papel, activa **Simular impresión**. Pulsa **Guardar cambios**.
+3. En **Conexión → Red**, elige el alcance y el puerto de la API (por defecto `9000`). Revisa **API key** según la tabla y guarda los cambios.
+4. En **Conexión → Certificados**, genera los certificados e instala la CA local en cada cliente.
+5. Pulsa **Iniciar servidor** en **Inicio**. Copia la URL HTTPS y, si corresponde, la API key desde **Conexión**.
 
 | Modo de acceso | Configuración en Conexión | Dirección para el cliente | API key |
 |---|---|---|---|
 | Desde el mismo equipo, sin clave | Elige **Solo este equipo** y activa **Permitir impresión sin API key** | `https://127.0.0.1:9000` | Se omite |
-| Desde el mismo equipo, con clave | Desactiva la opción y configura **Host API** como `127.0.0.1` | `https://127.0.0.1:9000` | Obligatoria |
+| Desde el mismo equipo, con clave | Elige **Solo este equipo** y desactiva la opción sin clave | `https://127.0.0.1:9000` | Obligatoria |
 | Desde otros dispositivos de la LAN, con clave | Elige **Red local** y desactiva la opción sin clave | `https://<IP-del-equipo-Moviu>:9000` | Obligatoria |
 | Desde otros dispositivos de la LAN, sin clave | Elige **Red local** y activa la opción sin clave | `https://<IP-del-equipo-Moviu>:9000` | Se omite |
 
@@ -100,8 +103,8 @@ Los ejemplos usan el puerto predeterminado; reemplaza `9000` si configuraste otr
 
 Disponible desde **v1.5.0**.
 
-1. En **Conexión**, activa **Permitir impresión sin API key**. El cambio se guarda inmediatamente y reinicia los servicios activos.
-2. Elige **Solo este equipo** para usar `127.0.0.1`. La API, el portal de certificados y el puente USB solo aceptarán conexiones locales y Moviu no se anunciará por mDNS. Activar o desactivar la API key conserva el alcance elegido.
+1. En **Conexión → Red**, elige **Solo este equipo** para usar `127.0.0.1`. La API, el portal de certificados y el puente USB solo aceptarán conexiones locales y Moviu no se anunciará por mDNS.
+2. En **API key**, activa **Permitir impresión sin API key**. El cambio se guarda inmediatamente, conserva el alcance y reinicia el servidor si está activo.
 3. Abre `http://127.0.0.1:9001/certificado` desde ese equipo e instala la CA siguiendo las instrucciones. HTTPS sigue siendo necesario aunque no se use clave.
 4. Envía los trabajos a `https://127.0.0.1:9000/api/print` sin el header `X-API-Key`.
 
@@ -111,8 +114,8 @@ El programa o navegador que envía el trabajo debe ejecutarse en el equipo de Mo
 
 El modo sin clave permite utilizar el puente USB integrado. Para una impresora USB en Windows:
 
-1. Abre **Puente USB**, activa **Habilitar puente** y selecciona la impresora instalada.
-2. Conserva el puerto `9100` o elige otro disponible, guarda la configuración y pulsa **Iniciar**.
+1. En **Impresoras → Puente USB**, activa **Habilitar puente TCP a USB** y selecciona la impresora instalada.
+2. Conserva el puerto `9100` o elige otro disponible. Pulsa **Guardar cambios** y luego **Iniciar** en **Puente USB**.
 3. El puente sigue el alcance seleccionado en **Conexión**: `127.0.0.1:<puerto-del-puente>` en **Solo este equipo**, o `0.0.0.0:<puerto-del-puente>` en **Red local**.
 4. Envía trabajos a la API HTTPS sin `X-API-Key`. Si deseas dirigirlos explícitamente al puerto del puente, utiliza `"printer": {"host": "127.0.0.1", "port": 9100}` en el JSON, cambiando el puerto si corresponde.
 
@@ -131,7 +134,7 @@ Invoke-RestMethod -Uri "https://127.0.0.1:9000/api/print" `
 
 ### Comprobar la conexión sin imprimir
 
-Para probar desde una terminal, con **Simular impresora** activado:
+Esta prueba solicita una simulación desde la terminal.
 
 ```bash
 curl --cacert "$HOME/.moviu_printer/ca_cert.pem" \
@@ -147,13 +150,13 @@ Consulta también los [ejemplos de integración sin API key](API_INTEGRACION.md#
 Para configurar dos equipos desde el inicio, consulta [Imprimir desde otro equipo de la misma red](RED_LOCAL.md), disponible también como [guía ilustrada en PDF](Moviu_Impresion_en_Red_Local.pdf).
 
 1. Elige si usarás API key. Puedes desactivar **Permitir impresión sin API key** para exigir la clave existente o mantenerla activa para una red privada, controlada y segura.
-2. Selecciona **Red local** o configura **Host API** como `0.0.0.0`. Cambiar el alcance conserva tu elección de API key.
-3. Pulsa **Habilitar acceso en la red local** para configurar el firewall si hace falta.
+2. En **Conexión → Red**, selecciona **Red local** y guarda los cambios. Cambiar el alcance conserva tu elección de API key.
+3. Si hace falta, pulsa **Habilitar acceso en la red local** en **Conexión → Firewall**.
 4. Instala la CA en cada dispositivo cliente desde `http://<IP-del-equipo-Moviu>:9001/certificado` y utiliza la URL HTTPS; envía `X-API-Key` solo si elegiste el modo con clave.
 
 ## Modo fácil
 
-Las plantillas abren una vista con estado del servidor, un botón grande para iniciar o detener, la IP con botones para copiarla sola o con puerto y actividad reciente. **Modo avanzado** abre todas las herramientas existentes; **Modo fácil** permite volver. En **Configuración → Al abrir Moviu** se guarda la vista inicial. Al actualizar una instalación anterior se conserva el modo avanzado.
+Las plantillas abren el **Modo fácil**. Desde allí puedes iniciar o detener el servidor, copiar la IP con o sin puerto y consultar la actividad reciente. Para guardar otra vista inicial, pulsa **Modo avanzado**, elige una opción en **Configuración → Inicio → Al abrir Moviu** y pulsa **Guardar cambios**. Las instalaciones anteriores conservan el modo avanzado al actualizar.
 
 ## Generar ejecutables
 

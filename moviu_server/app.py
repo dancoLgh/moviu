@@ -46,6 +46,7 @@ from .network_access import (
 )
 from .logging_config import build_uvicorn_log_config
 from .resources import APP_ICON_ICO_PATH, load_app_icon
+from .ui_theme import BACKGROUND, BLUE, BODY, GREEN, INK, MUTED, RED, SURFACE, DesktopTheme
 from .ui_state import (
     ActivityFeed,
     NAV_ITEMS,
@@ -53,6 +54,7 @@ from .ui_state import (
     moviu_connection_addresses,
     certificate_portal_url,
     printer_route_label,
+    printer_width_label,
     tooltip_coordinates,
 )
 from .updater import (
@@ -280,6 +282,75 @@ class ServerController:
         return build_uvicorn_log_config(log_file, stream)
 
 
+class DesktopViewport(ttk.Frame):
+    """Fit the active view to the window, allowing overflow on small displays."""
+
+    def __init__(self, root: tk.Tk) -> None:
+        super().__init__(root)
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+        self.canvas = tk.Canvas(
+            self, bg=BACKGROUND, highlightthickness=0, borderwidth=0,
+            xscrollincrement=1, yscrollincrement=1,
+        )
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        self.content = ttk.Frame(self.canvas)
+        self.canvas.create_window(0, 0, window=self.content, anchor="nw")
+        self.canvas.bind("<Configure>", self._resize)
+        self.content.bind(
+            "<Configure>", lambda e: self.canvas.configure(scrollregion=(0, 0, e.width, e.height))
+        )
+        horizontal = ttk.Scrollbar(self, orient=tk.HORIZONTAL, command=self.canvas.xview)
+        horizontal.grid(row=1, column=0, sticky="ew")
+        vertical = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.canvas.yview)
+        vertical.grid(row=0, column=1, sticky="ns")
+        self.canvas.configure(
+            xscrollcommand=lambda a, b: self._set_range(horizontal, a, b),
+            yscrollcommand=lambda a, b: self._set_range(vertical, a, b),
+        )
+        for event in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            root.bind(event, self._wheel, add="+")
+        root.bind("<FocusIn>", self._reveal_focus, add="+")
+
+    def _resize(self, event: tk.Event) -> None:
+        self.content.columnconfigure(0, minsize=event.width)
+        self.content.rowconfigure(0, minsize=event.height)
+
+    @staticmethod
+    def _set_range(bar: ttk.Scrollbar, start: str, end: str) -> None:
+        if float(start) <= 0 and float(end) >= 1:
+            bar.grid_remove()
+        else:
+            bar.set(start, end)
+            bar.grid()
+
+    def _wheel(self, event: tk.Event) -> None:
+        if isinstance(event.widget, (tk.Text, ttk.Combobox, ttk.Spinbox)):
+            return
+        self.canvas.yview_scroll(-48 if event.num == 4 or event.delta > 0 else 48, "units")
+
+    def reset(self) -> None:
+        self.canvas.xview_moveto(0)
+        self.canvas.yview_moveto(0)
+
+    def _reveal_focus(self, event: tk.Event) -> None:
+        widget = event.widget
+        if not isinstance(widget, tk.Widget) or isinstance(widget, (tk.Canvas, ttk.Frame, ttk.Scrollbar)):
+            return
+
+        def distance(start: int, length: int, available: int) -> int:
+            if start < 0:
+                return start - 8
+            if start + length > available:
+                return start + length - available + 8
+            return 0
+
+        x = widget.winfo_rootx() - self.canvas.winfo_rootx()
+        y = widget.winfo_rooty() - self.canvas.winfo_rooty()
+        self.canvas.xview_scroll(distance(x, widget.winfo_width(), self.canvas.winfo_width()), "units")
+        self.canvas.yview_scroll(distance(y, widget.winfo_height(), self.canvas.winfo_height()), "units")
+
+
 class DesktopApp:
     def __init__(self) -> None:
         self.root = tk.Tk()
@@ -303,7 +374,6 @@ class DesktopApp:
         self._set_window_icon()
         self._setup_theme()
         self._build_ui()
-        self._maximize_window()
         self._configure_window_hooks()
         self._register_signal_handlers()
         self.tray = SystemTray(
@@ -374,7 +444,7 @@ class DesktopApp:
         self.port_var = tk.StringVar(value=str(self.config.port))
         self.printer_host_var = tk.StringVar(value=self.config.printer_host)
         self.printer_port_var = tk.StringVar(value=str(self.config.printer_port))
-        self.printer_width_var = tk.StringVar(value=str(self.config.printer_width))
+        self.printer_width_var = tk.StringVar(value=printer_width_label(self.config.printer_width))
         self.printer_gamma_var = tk.IntVar(value=self.config.printer_gamma)
         self.cut_margin_lines_var = tk.StringVar(value=str(self.config.cut_margin_lines))
         self.printer_gamma_str = tk.StringVar(value=str(self.config.printer_gamma))
@@ -415,117 +485,60 @@ class DesktopApp:
             )
         )
 
-        self.root.minsize(1050, 680)
-        self.root.rowconfigure(0, weight=1)
-        self.root.columnconfigure(0, weight=1)
+        self.viewport = DesktopViewport(self.root)
+        self.viewport.pack(fill=tk.BOTH, expand=True)
+        self._brand_icon = ImageTk.PhotoImage(load_app_icon(40), master=self.root)
+        self.server_badge_var = tk.StringVar(value="Servidor detenido")
+        self.status_desc_var = tk.StringVar(value="Inicia el servidor para recibir trabajos.")
+        self.simple_action_var = tk.StringVar()
+        self.server_icons: list[ttk.Label] = []
+        self.activity_message_vars = [tk.StringVar() for _ in range(4)]
+        self.activity_time_vars = [tk.StringVar() for _ in self.activity_message_vars]
+        self.activity_dots: list[list[ttk.Label]] = [[] for _ in self.activity_message_vars]
 
-        shell = ttk.Frame(self.root, style="App.TFrame")
-        shell.grid(row=0, column=0, sticky="nsew")
-        self.layout_shell = shell
-        shell.rowconfigure(0, weight=1)
-        shell.columnconfigure(1, weight=1)
-        shell.columnconfigure(2, minsize=310)
+        self.layout_shell = ttk.Frame(self.viewport.content)
+        self.layout_shell.grid(row=0, column=0, sticky="nsew")
+        self.layout_shell.rowconfigure(0, weight=1)
+        self.layout_shell.columnconfigure(1, weight=1)
+        self._build_sidebar()
 
-        sidebar = ttk.Frame(shell, style="Sidebar.TFrame", width=172, padding=(12, 18))
-        sidebar.grid(row=0, column=0, sticky="ns")
-        sidebar.grid_propagate(False)
-        sidebar.rowconfigure(2, weight=1)
-
-        brand = ttk.Frame(sidebar, style="Sidebar.TFrame")
-        brand.grid(row=0, column=0, sticky="ew", pady=(0, 24))
-        self._brand_icon = ImageTk.PhotoImage(load_app_icon(38), master=self.root)
-        ttk.Label(brand, image=self._brand_icon, style="Sidebar.TLabel").pack(side=tk.LEFT)
-        brand_text = ttk.Frame(brand, style="Sidebar.TFrame")
-        brand_text.pack(side=tk.LEFT, padx=(8, 0))
-        ttk.Label(brand_text, text="moviu", style="Brand.TLabel").pack(anchor="w")
-        ttk.Label(brand_text, text=f"Print Server  {VERSION}", style="BrandMeta.TLabel").pack(anchor="w")
-
-        ttk.Label(sidebar, text="NAVEGACIÓN", style="NavSection.TLabel").grid(
-            row=1, column=0, sticky="w", padx=8, pady=(0, 8)
-        )
-        nav_frame = ttk.Frame(sidebar, style="Sidebar.TFrame")
-        nav_frame.grid(row=2, column=0, sticky="nsew")
-        self.nav_buttons: dict[str, ttk.Button] = {}
-        for destination, label in NAV_ITEMS:
-            button = ttk.Button(
-                nav_frame,
-                text=label,
-                style="Nav.TButton",
-                command=lambda page=destination: self._show_page(page),
-            )
-            button.pack(fill=tk.X, pady=3)
-            self.nav_buttons[destination] = button
-
-        ttk.Separator(sidebar).grid(row=3, column=0, sticky="ew", pady=12)
-        ttk.Button(
-            sidebar,
-            text="Novedades",
-            style="Nav.TButton",
-            command=self._show_changelog,
-        ).grid(row=4, column=0, sticky="ew")
-
-        center = ttk.Frame(shell, style="App.TFrame")
+        compact = self.root.winfo_screenheight() < 760
+        center = ttk.Frame(self.layout_shell, padding=(26, 9 if compact else 20))
         center.grid(row=0, column=1, sticky="nsew")
         center.rowconfigure(1, weight=1)
         center.columnconfigure(0, weight=1)
 
-        topbar = ttk.Frame(center, style="Topbar.TFrame", padding=(20, 12))
-        topbar.grid(row=0, column=0, sticky="ew")
-        topbar.columnconfigure(1, weight=1)
-        self.page_title_var = tk.StringVar(value="Inicio")
-        ttk.Label(topbar, textvariable=self.page_title_var, style="PageTitle.TLabel").grid(
-            row=0, column=0, sticky="w"
-        )
-        self.update_link_var = tk.StringVar(value="")
-        self.update_label = ttk.Label(
-            topbar,
-            textvariable=self.update_link_var,
-            cursor="hand2",
-            style="Update.TLabel",
-        )
-        self.update_label.grid(row=0, column=1, sticky="e", padx=14)
-        self.update_label.bind("<Button-1>", lambda _event: self._on_update_click())
-        self.advanced_toggle_btn = ttk.Button(
-            topbar,
-            text="Ocultar panel",
-            style="Secondary.TButton",
-            command=self._toggle_advanced_panel,
-        )
-        self.advanced_toggle_btn.grid(row=0, column=2, sticky="e")
+        topbar = ttk.Frame(center)
+        topbar.grid(row=0, column=0, sticky="ew", pady=(0, 8 if compact else 18))
+        self.page_title_var = tk.StringVar()
+        ttk.Label(topbar, textvariable=self.page_title_var, style="PageTitle.TLabel").pack(side=tk.LEFT)
         ttk.Button(
-            topbar, text="Modo fácil", command=lambda: self._show_interface_mode("simple")
-        ).grid(row=0, column=3, sticky="e", padx=(8, 0))
+            topbar, text="Modo fácil", style="Footer.TButton", command=lambda: self._show_interface_mode("simple")
+        ).pack(side=tk.RIGHT)
+        self.update_link_var = tk.StringVar()
+        self.update_label = ttk.Label(
+            topbar, textvariable=self.update_link_var, cursor="hand2", style="Update.TLabel"
+        )
+        self.update_label.pack(side=tk.RIGHT, padx=16)
+        self.update_label.bind("<Button-1>", lambda _event: self._on_update_click())
 
-        page_host = ttk.Frame(center, style="Page.TFrame", padding=18)
-        page_host.grid(row=1, column=0, sticky="nsew")
-        page_host.rowconfigure(0, weight=1)
-        page_host.columnconfigure(0, weight=1)
         self.pages: dict[str, ttk.Frame] = {}
         for destination, _label in NAV_ITEMS:
-            page = ttk.Frame(page_host, style="Page.TFrame")
-            page.grid(row=0, column=0, sticky="nsew")
+            page = ttk.Frame(center)
             self.pages[destination] = page
 
         self._build_home_page(self.pages["home"])
+        self._build_activity_page(self.pages["activity"])
         self._build_printers_page(self.pages["printers"])
         self._build_connection_page(self.pages["connection"])
-        self._build_activity_page(self.pages["activity"])
         self._build_settings_page(self.pages["settings"])
         self._build_help_page(self.pages["help"])
-
-        self.advanced_panel = ttk.Frame(
-            shell,
-            style="Advanced.TFrame",
-            width=310,
-            padding=(14, 16),
-        )
-        self.advanced_panel.grid(row=0, column=2, sticky="nsew")
-        self._build_advanced_panel(self.advanced_panel)
         self._update_access_controls()
-        self.advanced_panel_visible = True
-
         self._show_page("home")
         self._build_simple_view()
+        self.server_badge_var.trace_add("write", lambda *_args: self._sync_server_state())
+        self.full_url_var.trace_add("write", lambda *_args: self._refresh_simple_connection())
+        self._sync_server_state()
         self._show_interface_mode(self.config.default_interface_mode)
 
         self.refresh_printers(initial=True)
@@ -533,70 +546,102 @@ class DesktopApp:
         self._poll_background_events()
         self.root.after(3000, self._background_update_check)
 
+    def _build_sidebar(self) -> None:
+        sidebar = ttk.Frame(self.layout_shell, style="Surface.TFrame", padding=(14, 22))
+        sidebar.grid(row=0, column=0, sticky="ns")
+        brand = ttk.Frame(sidebar, style="Surface.TFrame")
+        brand.pack(anchor="w", padx=10, pady=(0, 26))
+        ttk.Label(brand, image=self._brand_icon).pack(side=tk.LEFT, padx=(0, 10))
+        ttk.Label(brand, text="moviu", style="Brand.TLabel").pack(anchor="w")
+        ttk.Label(brand, text="Print Server", style="BrandMeta.TLabel").pack(anchor="w")
+
+        self.nav_buttons: dict[str, ttk.Button] = {}
+        for destination, label in NAV_ITEMS:
+            if destination == "help":
+                ttk.Frame(sidebar, style="Surface.TFrame").pack(expand=True)
+                ttk.Frame(sidebar, style="Divider.TFrame", height=1).pack(fill=tk.X, pady=14)
+            elif destination == "printers":
+                ttk.Label(sidebar, text="AJUSTES", style="NavSection.TLabel").pack(
+                    anchor="w", padx=12, pady=(24, 6)
+                )
+            button = ttk.Button(
+                sidebar, text=f"  {label}", style="Nav.TButton", width=16,
+                compound=tk.LEFT, command=lambda page=destination: self._show_page(page),
+            )
+            button.pack(fill=tk.X, pady=2)
+            self.nav_buttons[destination] = button
+        ttk.Label(sidebar, text=f"Moviu  v{VERSION}", style="BrandMeta.TLabel").pack(
+            anchor="w", padx=12, pady=(10, 0)
+        )
+
     def _build_simple_view(self) -> None:
-        self.simple_shell = ttk.Frame(self.root, style="App.TFrame", padding=20)
+        self.simple_shell = ttk.Frame(self.viewport.content, padding=(24, 20))
+        self.simple_shell.bind(
+            "<Configure>",
+            lambda event: self.simple_shell.configure(
+                padding=(max(24, (event.width - round(900 * self.ui_scale)) // 2),
+                         max(20, (event.height - round(720 * self.ui_scale)) // 2))
+            ),
+        )
         self.simple_shell.columnconfigure(0, weight=1)
         self.simple_shell.rowconfigure(3, weight=1)
-        header = ttk.Frame(self.simple_shell, style="App.TFrame")
-        header.grid(row=0, column=0, sticky="ew", pady=(0, 14))
-        ttk.Label(header, text="moviu", style="Brand.TLabel").pack(side=tk.LEFT)
-        ttk.Button(
-            header, text="Modo avanzado", command=lambda: self._show_interface_mode("advanced")
-        ).pack(side=tk.RIGHT)
-
-        server = self._card(self.simple_shell, padding=(20, 18))
-        server.grid(row=1, column=0, sticky="ew", pady=(0, 14))
-        ttk.Label(server, text="Estado del servidor", style="CardTitle.TLabel").pack(anchor="w")
-        ttk.Label(
-            server, textvariable=self.status_title_var, style="HeroTitle.TLabel", wraplength=650
-        ).pack(anchor="w", pady=(10, 18))
-        self.simple_action_var = tk.StringVar(value="Iniciar servidor")
-        self.simple_action_btn = ttk.Button(
-            server, textvariable=self.simple_action_var, style="SimpleStart.TButton",
-            command=self._toggle_simple_server,
+        header = ttk.Frame(self.simple_shell)
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 18))
+        ttk.Label(header, image=self._brand_icon, background=BACKGROUND).pack(side=tk.LEFT)
+        ttk.Label(header, text="moviu", style="Brand.TLabel", background=BACKGROUND).pack(
+            side=tk.LEFT, padx=8
         )
-        self.simple_action_btn.pack(fill=tk.X)
-        self.server_badge_var.trace_add("write", lambda *_args: self._sync_simple_server_state())
+        ttk.Button(
+            header, text="Modo avanzado", style="Footer.TButton", command=lambda: self._show_interface_mode("advanced")
+        ).pack(side=tk.RIGHT)
+        self.simple_action_btn = self._server_control(self.simple_shell, simple=True)
 
-        connection = self._card(self.simple_shell, padding=(20, 14))
-        connection.grid(row=2, column=0, sticky="ew", pady=(0, 14))
+        connection = self._card(self.simple_shell)
+        connection.grid(row=2, column=0, sticky="ew", pady=16)
         connection.columnconfigure(0, weight=1)
         self.simple_ip_var = tk.StringVar()
         self.simple_ip_port_var = tk.StringVar()
-        ttk.Label(connection, text="IP de Moviu", style="CardTitle.TLabel").grid(row=0, column=0, sticky="w")
+        self.simple_copy_status_var = tk.StringVar()
+        ttk.Label(connection, text="IP de Moviu", style="FieldLabel.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Label(connection, textvariable=self.simple_ip_var, style="Metric.TLabel").grid(
-            row=1, column=0, sticky="w", pady=(6, 4)
+            row=1, column=0, sticky="w", pady=(4, 0)
         )
         ttk.Label(connection, textvariable=self.simple_ip_port_var, style="Muted.TLabel").grid(
             row=2, column=0, sticky="w"
         )
         copy_actions = ttk.Frame(connection, style="Surface.TFrame")
-        copy_actions.grid(row=1, column=1, rowspan=2, sticky="e", padx=(14, 0))
+        copy_actions.grid(row=1, column=1, sticky="e")
         ttk.Button(copy_actions, text="Copiar IP", command=self._copy_moviu_ip).pack(side=tk.LEFT)
         ttk.Button(
             copy_actions, text="Copiar IP con puerto", command=lambda: self._copy_moviu_ip(include_port=True)
         ).pack(side=tk.LEFT, padx=(8, 0))
-        self.simple_copy_status_var = tk.StringVar()
-        ttk.Label(connection, textvariable=self.simple_copy_status_var, style="Muted.TLabel").grid(
-            row=3, column=0, columnspan=2, sticky="w", pady=(6, 0)
+        ttk.Label(connection, textvariable=self.simple_copy_status_var, style="Status.TLabel").grid(
+            row=2, column=1, sticky="e"
         )
-        self.full_url_var.trace_add("write", lambda *_args: self._refresh_simple_connection())
+        self._activity_summary(self.simple_shell, simple=True)
 
-        activity = self._card(self.simple_shell, padding=(20, 14))
-        activity.grid(row=3, column=0, sticky="nsew")
-        ttk.Label(activity, text="Actividad reciente", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 12))
-        for message, timestamp in zip(self.activity_message_vars, self.activity_time_vars):
-            row = ttk.Frame(activity, style="ActivityRow.TFrame", padding=(12, 8))
-            row.pack(fill=tk.X, pady=2)
-            row.columnconfigure(0, weight=1)
-            ttk.Label(row, textvariable=message, style="Activity.TLabel", wraplength=570).grid(
-                row=0, column=0, sticky="w"
-            )
-            ttk.Label(row, textvariable=timestamp, style="Activity.TLabel").grid(
-                row=0, column=1, sticky="ne", padx=(12, 0)
-            )
-        self._refresh_simple_connection()
-        self._sync_simple_server_state()
+    def _server_control(self, page: ttk.Frame, *, simple: bool = False) -> ttk.Button:
+        card = self._card(page, padding=(24, 18))
+        card.grid(row=1 if simple else 0, column=0, columnspan=1 if simple else 2, sticky="ew")
+        card.columnconfigure(1, weight=1)
+        icon = ttk.Label(card)
+        icon.grid(row=0, column=0, rowspan=2, padx=(0, 18))
+        self.server_icons.append(icon)
+        ttk.Label(card, textvariable=self.server_badge_var, style="HeroTitle.TLabel").grid(
+            row=0, column=1, sticky="w"
+        )
+        ttk.Label(card, textvariable=self.status_desc_var, style="Muted.TLabel", wraplength=380).grid(
+            row=1, column=1, sticky="w", pady=(3, 0)
+        )
+        action = ttk.Button(
+            card, textvariable=self.simple_action_var, compound=tk.LEFT,
+            command=self._toggle_simple_server,
+        )
+        if simple:
+            action.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(20, 0))
+        else:
+            action.grid(row=0, column=2, rowspan=2, sticky="e", padx=(12, 0))
+        return action
 
     def _show_interface_mode(self, mode: str) -> None:
         if mode not in {"simple", "advanced"}:
@@ -604,14 +649,14 @@ class DesktopApp:
         for tooltip in self.help_tooltips:
             tooltip.hide()
         self._interface_mode = mode
+        self.viewport.reset()
         if mode == "simple":
             self.layout_shell.grid_remove()
             self.simple_shell.grid(row=0, column=0, sticky="nsew")
-            self.root.minsize(780, 700)
         else:
             self.simple_shell.grid_remove()
             self.layout_shell.grid()
-            self.root.minsize(1050, 680)
+        self._size_window(mode)
 
     def _refresh_simple_connection(self) -> None:
         host, port = self._active_api_endpoint()
@@ -626,15 +671,20 @@ class DesktopApp:
         self.root.clipboard_append(value)
         self.simple_copy_status_var.set("IP con puerto copiada" if include_port else "IP copiada")
 
-    def _sync_simple_server_state(self) -> None:
+    def _sync_server_state(self) -> None:
         status = self.server_badge_var.get()
         starting = status == "Iniciando"
         running = status in {"Servidor activo", "Error al detener"}
         self.simple_action_var.set("Iniciando…" if starting else "Detener servidor" if running else "Iniciar servidor")
-        self.simple_action_btn.configure(
-            state="disabled" if starting else "normal",
-            style="SimpleStop.TButton" if running else "SimpleStart.TButton",
-        )
+        icon_color = {"Servidor activo": GREEN, "Error al detener": RED, "Iniciando": BLUE}.get(status, MUTED)
+        for icon in self.server_icons:
+            icon.configure(image=self.theme.icon("server", icon_color, 38))
+        action_icon = self.theme.icon("stop", RED, 16) if running else self.theme.icon("play", SURFACE, 16)
+        for button, style in (
+            (self.main_action_btn, "Stop.TButton" if running else "Primary.TButton"),
+            (self.simple_action_btn, "SimpleStop.Stop.TButton" if running else "SimpleStart.Primary.TButton"),
+        ):
+            button.configure(state="disabled" if starting else "normal", style=style, image=action_icon)
         self._refresh_simple_connection()
 
     def _toggle_simple_server(self) -> None:
@@ -644,326 +694,70 @@ class DesktopApp:
             self.start_server()
 
     def _build_home_page(self, page: ttk.Frame) -> None:
-        for column in (0, 1):
-            page.columnconfigure(column, weight=1)
+        page.columnconfigure((0, 1), weight=1, uniform="summary")
         page.rowconfigure(2, weight=1)
-
-        hero = self._card(page, padding=(22, 18))
-        hero.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
-        hero.columnconfigure(0, weight=1)
-        self.status_title_var = tk.StringVar(value="Servidor listo para iniciar")
-        self.status_desc_var = tk.StringVar(
-            value="Inicia el servicio para recibir trabajos de impresión desde la red."
+        self.main_action_btn = self._server_control(page)
+        printer = self._card(page)
+        printer.grid(row=1, column=0, sticky="nsew", padx=(0, 8), pady=16)
+        self._summary_title(printer, "Impresora", "printers")
+        ttk.Label(printer, textvariable=self.printer_host_var, style="Metric.TLabel").pack(
+            anchor="w", pady=(14, 4)
         )
-        self.status_label = ttk.Label(hero, textvariable=self.status_title_var, style="HeroTitle.TLabel")
-        self.status_label.grid(row=0, column=0, sticky="w")
-        ttk.Label(hero, textvariable=self.status_desc_var, style="Muted.TLabel").grid(
-            row=1, column=0, sticky="w", pady=(4, 14)
-        )
-        actions = ttk.Frame(hero, style="Surface.TFrame")
-        actions.grid(row=2, column=0, sticky="w")
-        self.main_action_btn = ttk.Button(
-            actions,
-            text="Iniciar servidor",
-            style="Primary.TButton",
-            command=self.start_server,
-        )
-        self.main_action_btn.pack(side=tk.LEFT)
-        self.stop_btn = ttk.Button(
-            actions,
-            text="Detener",
-            style="Secondary.TButton",
-            command=self.stop_server,
-            state="disabled",
-        )
-        self.stop_btn.pack(side=tk.LEFT, padx=(8, 0))
-        self.server_badge_var = tk.StringVar(value="Servidor detenido")
-        self.server_badge_label = ttk.Label(
-            hero,
-            textvariable=self.server_badge_var,
-            style="DangerBadge.TLabel",
-            padding=(10, 6),
-        )
-        self.server_badge_label.grid(row=0, column=1, rowspan=3, sticky="ne", padx=(18, 0))
-
-        printer_card = self._card(page)
-        printer_card.grid(row=1, column=0, sticky="nsew", padx=(0, 6), pady=(0, 12))
-        printer_title = ttk.Frame(printer_card, style="Surface.TFrame")
-        printer_title.pack(fill=tk.X)
-        ttk.Label(printer_title, text="Impresora predeterminada", style="CardTitle.TLabel").pack(
-            side=tk.LEFT
-        )
-        self._help_button(
-            printer_title,
-            "Es el destino de respaldo cuando un trabajo no indica otra impresora.",
-        ).pack(side=tk.LEFT, padx=(6, 0))
-        ttk.Label(printer_card, textvariable=self.printer_host_var, style="Metric.TLabel").pack(
-            anchor="w", pady=(12, 2)
-        )
-        ttk.Label(printer_card, textvariable=self.printer_route_var, style="InfoBadge.TLabel").pack(
-            anchor="w"
-        )
-        printer_meta = ttk.Frame(printer_card, style="Surface.TFrame")
-        printer_meta.pack(fill=tk.X, pady=(16, 10))
-        ttk.Label(printer_meta, text="Puerto", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(printer_meta, textvariable=self.printer_port_var, style="BodyStrong.TLabel").grid(
-            row=1, column=0, sticky="w"
-        )
-        ttk.Label(printer_meta, text="Ancho", style="Muted.TLabel").grid(
-            row=0, column=1, sticky="w", padx=(36, 0)
-        )
-        ttk.Label(printer_meta, textvariable=self.printer_width_var, style="BodyStrong.TLabel").grid(
-            row=1, column=1, sticky="w", padx=(36, 0)
-        )
-        ttk.Button(
-            printer_card,
-            text="Configurar impresora",
-            style="Outline.TButton",
-            command=lambda: self._show_page("printers"),
-        ).pack(fill=tk.X, side=tk.BOTTOM)
-
-        connection_card = self._card(page)
-        connection_card.grid(row=1, column=1, sticky="nsew", padx=(6, 0), pady=(0, 12))
-        ttk.Label(connection_card, text="Conexión web", style="CardTitle.TLabel").pack(anchor="w")
-        ttk.Label(connection_card, text="HTTPS configurado", style="SuccessBadge.TLabel").pack(
-            anchor="w", pady=(12, 10)
-        )
-        ttk.Entry(connection_card, textvariable=self.full_url_var, state="readonly").pack(fill=tk.X)
-        ttk.Label(
-            connection_card,
-            text="Las páginas autorizadas pueden enviar trabajos con la API key.",
-            style="Muted.TLabel",
-            wraplength=340,
-        ).pack(anchor="w", pady=(14, 10))
-        ttk.Label(connection_card, textvariable=self.bridge_status_var, style="Status.TLabel").pack(
-            anchor="w", side=tk.BOTTOM
-        )
-
-        activity_card = self._card(page, padding=(16, 12))
-        activity_card.grid(row=2, column=0, columnspan=2, sticky="nsew")
-        activity_card.columnconfigure(0, weight=1)
-        ttk.Label(activity_card, text="Actividad reciente", style="CardTitle.TLabel").grid(
-            row=0, column=0, sticky="w", pady=(0, 8)
-        )
-        ttk.Button(
-            activity_card,
-            text="Ver toda la actividad",
-            style="Link.TButton",
-            command=lambda: self._show_page("activity"),
-        ).grid(row=0, column=1, sticky="e")
-        self.activity_message_vars: list[tk.StringVar] = []
-        self.activity_time_vars: list[tk.StringVar] = []
-        self.activity_dots: list[ttk.Label] = []
-        for row_index in range(4):
-            row = ttk.Frame(activity_card, style="ActivityRow.TFrame", padding=(10, 7))
-            row.grid(row=row_index + 1, column=0, columnspan=2, sticky="ew", pady=2)
-            row.columnconfigure(1, weight=1)
-            dot = ttk.Label(row, text="o", style="InfoDot.TLabel")
-            dot.grid(row=0, column=0, padx=(0, 9))
-            message_var = tk.StringVar(value="Sin actividad reciente" if row_index == 0 else "")
-            time_var = tk.StringVar(value="")
-            ttk.Label(row, textvariable=message_var, style="Activity.TLabel").grid(
-                row=0, column=1, sticky="w"
+        ttk.Label(printer, textvariable=self.printer_route_var, style="Muted.TLabel").pack(anchor="w")
+        details = ttk.Frame(printer, style="Surface.TFrame")
+        details.pack(fill=tk.X, pady=(14, 0))
+        for label, value in (("Puerto", self.printer_port_var), ("Papel", self.printer_width_var)):
+            ttk.Label(details, text=label, style="Muted.TLabel").pack(side=tk.LEFT)
+            ttk.Label(details, textvariable=value, style="BodyStrong.TLabel").pack(
+                side=tk.LEFT, padx=(6, 10)
             )
-            ttk.Label(row, textvariable=time_var, style="Muted.TLabel").grid(
-                row=0, column=2, sticky="e", padx=(12, 0)
-            )
-            self.activity_dots.append(dot)
-            self.activity_message_vars.append(message_var)
-            self.activity_time_vars.append(time_var)
 
-    def _build_printers_page(self, page: ttk.Frame) -> None:
-        for column in (0, 1):
-            page.columnconfigure(column, weight=1)
-        network = self._card(page)
-        network.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
-        network.columnconfigure(1, weight=1)
-        ttk.Label(network, text="Impresora de red", style="CardTitle.TLabel").grid(
-            row=0, column=0, columnspan=2, sticky="w", pady=(0, 14)
-        )
-        self._labeled_entry(
-            network,
-            1,
-            "Host o dirección IP",
-            self.printer_host_var,
-            "Usa 127.0.0.1 para enviar al puente USB de este equipo. Usa la IP de la impresora para imprimir directamente por red.",
-        )
-        self._labeled_entry(
-            network,
-            2,
-            "Puerto",
-            self.printer_port_var,
-            "Puerto TCP del destino. El valor habitual para impresión RAW es 9100 y debe coincidir con el puerto del puente USB.",
+        ttk.Label(printer, textvariable=self.bridge_status_var, style="Muted.TLabel", width=1).pack(
+            fill=tk.X, pady=(6, 0)
         )
 
-        rendering = self._card(page)
-        rendering.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
-        rendering.columnconfigure(1, weight=1)
-        ttk.Label(rendering, text="Papel y renderizado", style="CardTitle.TLabel").grid(
-            row=0, column=0, columnspan=3, sticky="w", pady=(0, 14)
-        )
-        ttk.Label(rendering, text="Ancho de papel", style="FieldLabel.TLabel").grid(
-            row=1, column=0, sticky="w", pady=7
-        )
-        self.width_combo = ttk.Combobox(
-            rendering,
-            textvariable=self.printer_width_var,
-            values=["576 (80mm)", "384 (58mm)"],
-            state="readonly",
-        )
-        self.width_combo.grid(row=1, column=1, columnspan=2, sticky="ew", padx=(14, 0), pady=7)
-        ttk.Label(rendering, text="Oscuridad", style="FieldLabel.TLabel").grid(
-            row=2, column=0, sticky="w", pady=7
-        )
-        ttk.Scale(
-            rendering,
-            variable=self.printer_gamma_var,
-            from_=200,
-            to=1000,
-            orient=tk.HORIZONTAL,
-        ).grid(row=2, column=1, sticky="ew", padx=(14, 8), pady=7)
-        ttk.Label(rendering, textvariable=self.printer_gamma_str, width=4).grid(
-            row=2, column=2, sticky="e"
-        )
-        ttk.Label(rendering, text="Margen antes del corte", style="FieldLabel.TLabel").grid(
-            row=3, column=0, sticky="w", pady=7
-        )
-        ttk.Spinbox(
-            rendering,
-            textvariable=self.cut_margin_lines_var,
-            from_=0,
-            to=20,
-            width=6,
-        ).grid(row=3, column=1, sticky="w", padx=(14, 0), pady=7)
-        ttk.Label(rendering, text="líneas", style="Muted.TLabel").grid(
-            row=3, column=2, sticky="w", pady=7
-        )
-        ttk.Checkbutton(
-            rendering,
-            text="Simular impresora y guardar trabajos localmente",
-            variable=self.simulate_var,
-        ).grid(row=4, column=0, columnspan=3, sticky="w", pady=(14, 4))
+        connection = self._card(page)
+        connection.grid(row=1, column=1, sticky="nsew", padx=(8, 0), pady=16)
+        self._summary_title(connection, "Conexión", "connection")
+        ttk.Label(connection, text="URL HTTPS").pack(anchor="w", pady=(14, 6))
+        ttk.Entry(connection, textvariable=self.full_url_var, state="readonly").pack(fill=tk.X)
+        self.copy_url_btn = ttk.Button(connection, text="Copiar URL", command=self._copy_api_url)
+        self.copy_url_btn.pack(anchor="w", pady=(12, 0))
+        self._activity_summary(page)
 
-        footer = self._card(page, padding=(16, 12))
-        footer.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+    def _summary_title(self, parent: ttk.Frame, title: str, destination: str) -> None:
+        heading = ttk.Frame(parent, style="Surface.TFrame")
+        heading.pack(fill=tk.X)
         ttk.Label(
-            footer,
-            text="Si el servidor está activo, se reiniciará para aplicar los cambios.",
-            style="Muted.TLabel",
+            heading, text=f"  {title}", style="CardTitle.TLabel",
+            image=self.theme.icon(destination), compound=tk.LEFT,
         ).pack(side=tk.LEFT)
         ttk.Button(
-            footer,
-            text="Guardar cambios",
-            style="Primary.TButton",
-            command=self.save_settings,
+            heading, text="Editar", style="Link.TButton",
+            command=lambda: self._show_page(destination),
         ).pack(side=tk.RIGHT)
 
-    def _build_connection_page(self, page: ttk.Frame) -> None:
-        for column in (0, 1):
-            page.columnconfigure(column, weight=1)
-        api_card = self._card(page)
-        api_card.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
-        ttk.Label(api_card, text="Acceso a la API", style="CardTitle.TLabel").pack(anchor="w")
-        ttk.Label(api_card, text="URL HTTPS", style="FieldLabel.TLabel").pack(anchor="w", pady=(16, 6))
-        ttk.Entry(api_card, textvariable=self.full_url_var, state="readonly").pack(fill=tk.X)
-        portal_heading = ttk.Frame(api_card, style="Surface.TFrame")
-        portal_heading.pack(fill=tk.X, pady=(14, 6))
-        ttk.Label(portal_heading, text="Portal de certificado (HTTP)", style="FieldLabel.TLabel").pack(
-            side=tk.LEFT
-        )
-        self._help_button(
-            portal_heading,
-            "Abre esta dirección desde cada tablet o PC cliente para descargar e instalar el certificado CA antes de usar HTTPS.",
-        ).pack(side=tk.LEFT, padx=(6, 0))
-        ttk.Entry(api_card, textvariable=self.certificate_url_var, state="readonly").pack(fill=tk.X)
-        portal_actions = ttk.Frame(api_card, style="Surface.TFrame")
-        portal_actions.pack(fill=tk.X, pady=(8, 0))
-        ttk.Button(portal_actions, text="Copiar URL", command=self._copy_certificate_url).pack(side=tk.LEFT)
-        ttk.Button(
-            portal_actions,
-            text="Abrir portal",
-            command=self.open_certificate_portal,
-        ).pack(side=tk.LEFT, padx=(8, 0))
-        ttk.Label(api_card, text="API key", style="FieldLabel.TLabel").pack(anchor="w", pady=(14, 6))
-        ttk.Entry(api_card, textvariable=self.api_key_var, state="readonly").pack(fill=tk.X)
-        api_actions = ttk.Frame(api_card, style="Surface.TFrame")
-        api_actions.pack(fill=tk.X, pady=(12, 0))
-        ttk.Button(api_actions, text="Copiar API key", command=self._copy_api_key).pack(side=tk.LEFT)
-        ttk.Button(api_actions, text="Regenerar", command=self.regenerate_api_key).pack(
-            side=tk.LEFT, padx=(8, 0)
-        )
-        ttk.Checkbutton(
-            api_card,
-            text="Permitir impresión sin API key",
-            variable=self.allow_without_api_key_var,
-            command=self._change_api_key_mode,
-        ).pack(anchor="w", pady=(14, 0))
+    def _activity_summary(self, page: ttk.Frame, *, simple: bool = False) -> None:
+        card = self._card(page)
+        card.grid(row=3 if simple else 2, column=0, columnspan=1 if simple else 2, sticky="nsew")
+        card.columnconfigure(1, weight=1)
         ttk.Label(
-            api_card,
-            text=NO_API_KEY_WARNING,
-            style="Muted.TLabel",
-            wraplength=300,
-        ).pack(anchor="w", pady=(4, 0))
-        ttk.Label(api_card, text="¿Desde dónde se puede imprimir?", style="FieldLabel.TLabel").pack(
-            anchor="w", pady=(14, 6)
-        )
-        for label, host in (("Solo este equipo", "127.0.0.1"), ("Red local", "0.0.0.0")):
-            ttk.Radiobutton(
-                api_card, text=label, variable=self.host_var, value=host,
-                style="Wizard.TRadiobutton", command=self._change_connection_scope,
-            ).pack(anchor="w", pady=3)
-
-        cert_card = self._card(page)
-        cert_card.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
-        cert_card.columnconfigure(1, weight=1)
-        ttk.Label(cert_card, text="Red y certificados", style="CardTitle.TLabel").grid(
-            row=0, column=0, columnspan=2, sticky="w", pady=(0, 14)
-        )
-        self.api_host_entry = self._labeled_entry(
-            cert_card,
-            1,
-            "Host API",
-            self.host_var,
-            "0.0.0.0 permite conexiones desde la red local. 127.0.0.1 limita la API a este equipo. Los clientes usan la IP local mostrada en URL HTTPS.",
-        )
-        self._labeled_entry(
-            cert_card,
-            2,
-            "Puerto API",
-            self.port_var,
-            "Puerto HTTPS de Moviu. El portal HTTP de certificados utiliza automáticamente el puerto siguiente.",
-        )
-        for row_index, (label, command) in enumerate(
-            [
-                ("Generar certificados SSL", self.generate_certs),
-                ("Instalar certificado en Windows", self.install_cert_locally),
-                ("Exportar certificado CA", self.export_cert),
-                ("Abrir portal de instalación", self.open_certificate_portal),
-                ("Habilitar acceso en la red local", self.enable_local_network_access),
-                ("Retirar acceso del firewall", self.disable_local_network_access),
-            ],
-            start=3,
-        ):
-            button = ttk.Button(cert_card, text=label, style="Outline.TButton", command=command)
-            button.grid(
-                row=row_index, column=0, columnspan=2, sticky="ew", pady=(8 if row_index == 3 else 3, 0)
+            card, text="  Actividad reciente", style="CardTitle.TLabel",
+            image=self.theme.icon("activity"), compound=tk.LEFT,
+        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        if not simple:
+            ttk.Button(
+                card, text="Ver todo", style="Link.TButton",
+                command=lambda: self._show_page("activity"),
+            ).grid(row=0, column=2, sticky="e", pady=(0, 8))
+        for index, message in enumerate(self.activity_message_vars):
+            dot = ttk.Label(card, style="InfoDot.TLabel")
+            dot.grid(row=index + 1, column=0, padx=(0, 10))
+            self.activity_dots[index].append(dot)
+            ttk.Label(card, textvariable=message, width=1).grid(row=index + 1, column=1, sticky="ew", pady=4)
+            ttk.Label(card, textvariable=self.activity_time_vars[index], style="Muted.TLabel").grid(
+                row=index + 1, column=2, sticky="e", padx=(12, 0)
             )
-            if command == self.enable_local_network_access:
-                self.local_network_buttons.append(button)
-
-        footer = self._card(page, padding=(16, 12))
-        footer.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(12, 0))
-        ttk.Label(
-            footer,
-            text="Guarda la red antes de regenerar certificados o habilitar el firewall.",
-            style="Muted.TLabel",
-        ).pack(side=tk.LEFT)
-        ttk.Button(
-            footer,
-            text="Guardar cambios",
-            style="Primary.TButton",
-            command=self.save_settings,
-        ).pack(side=tk.RIGHT)
 
     def _build_activity_page(self, page: ttk.Frame) -> None:
         page.rowconfigure(1, weight=1)
@@ -974,20 +768,23 @@ class DesktopApp:
         ttk.Button(toolbar, text="Abrir simulaciones", command=self.open_simulations).pack(side=tk.RIGHT)
         ttk.Button(toolbar, text="Limpiar vista", command=self._clear_log).pack(side=tk.RIGHT, padx=8)
 
-        log_card = self._card(page, padding=1)
+        log_card = self._card(page, padding=12)
         log_card.grid(row=1, column=0, sticky="nsew")
         self.log_widget = tk.Text(
             log_card,
+            width=1,
+            height=1,
             state="disabled",
-            bg="#081321",
-            fg="#a9b8cc",
-            insertbackground="#f4f7fb",
-            selectbackground="#1f5eff",
+            bg=SURFACE,
+            fg=BODY,
+            insertbackground=INK,
+            selectbackground=BLUE,
             relief="flat",
             borderwidth=0,
             padx=14,
             pady=12,
-            font=("Consolas", 10),
+            font="TkFixedFont",
+            highlightthickness=0,
         )
         self.log_widget.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar = ttk.Scrollbar(log_card, command=self.log_widget.yview)
@@ -995,271 +792,241 @@ class DesktopApp:
         self.log_widget.configure(yscrollcommand=scrollbar.set)
         self.log_handler.attach(self.log_widget)
 
-    def _build_settings_page(self, page: ttk.Frame) -> None:
-        for column in (0, 1):
-            page.columnconfigure(column, weight=1)
-        behavior = self._card(page)
-        behavior.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
-        ttk.Label(behavior, text="Inicio de la aplicación", style="CardTitle.TLabel").pack(anchor="w")
-        ttk.Label(
-            behavior,
-            text="Controla cuándo se inicia Moviu en este equipo.",
-            style="Muted.TLabel",
-            wraplength=320,
-        ).pack(anchor="w", pady=(8, 10))
-        ttk.Checkbutton(
-            behavior,
-            text="Ejecutar Moviu al iniciar Windows",
-            variable=self.auto_start_var,
-        ).pack(anchor="w", pady=8)
-        ttk.Checkbutton(
-            behavior,
-            text="Iniciar servidor al abrir Moviu",
-            variable=self.server_autostart_var,
-        ).pack(anchor="w", pady=8)
-        ttk.Label(behavior, text="Al abrir Moviu", style="FieldLabel.TLabel").pack(anchor="w", pady=(14, 4))
-        for label, value in (("Modo fácil", "simple"), ("Modo avanzado", "advanced")):
-            ttk.Radiobutton(
-                behavior, text=label, value=value, variable=self.default_interface_mode_var,
-                style="Wizard.TRadiobutton",
-            ).pack(anchor="w", pady=3)
-        ttk.Button(
-            behavior,
-            text="Usar plantilla de configuración",
-            command=self.open_setup_wizard,
-        ).pack(fill=tk.X, pady=(16, 8))
-
-        updates = self._card(page)
-        updates.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
-        ttk.Label(updates, text="Actualizaciones", style="CardTitle.TLabel").pack(anchor="w")
-        self.update_status_var = tk.StringVar(value=f"Versión instalada: v{VERSION}")
-        ttk.Label(
-            updates,
-            textvariable=self.update_status_var,
-            style="InfoBadge.TLabel",
-        ).pack(anchor="w", pady=(10, 6))
-        ttk.Label(updates, text="GitHub token privado", style="FieldLabel.TLabel").pack(
-            anchor="w", pady=(10, 6)
-        )
-        ttk.Entry(updates, textvariable=self.github_token_var, show="*").pack(fill=tk.X)
-        self.update_button = ttk.Button(
-            updates,
-            text="Buscar e instalar actualización",
-            command=self._manual_update_check,
-        )
-        self.update_button.pack(
-            fill=tk.X, pady=(14, 5)
-        )
-        ttk.Button(updates, text="Ver novedades", command=self._show_changelog).pack(fill=tk.X, pady=5)
-
-        footer = self._card(page, padding=(16, 12))
+    def _settings_layout(self, page: ttk.Frame, note: str = "") -> tuple[ttk.Frame, ttk.Frame]:
+        """Two independent groups of controls and one save action for the whole page."""
+        page.columnconfigure((0, 1), weight=1, uniform="settings")
+        left, right = ttk.Frame(page), ttk.Frame(page)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        right.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        footer = ttk.Frame(page)
         footer.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(12, 0))
-        ttk.Label(
-            footer,
-            text="El puente USB y las herramientas técnicas están en el panel avanzado.",
-            style="Muted.TLabel",
-        ).pack(side=tk.LEFT)
+        if note:
+            ttk.Label(footer, text=note, style="Hint.TLabel", wraplength=480).pack(side=tk.LEFT)
         ttk.Button(
-            footer,
-            text="Guardar cambios",
-            style="Primary.TButton",
-            command=self.save_settings,
+            footer, text="Guardar cambios", style="Footer.Primary.TButton", command=self.save_settings
         ).pack(side=tk.RIGHT)
+        return left, right
 
-    def _build_help_page(self, page: ttk.Frame) -> None:
-        for column in (0, 1):
-            page.columnconfigure(column, weight=1)
-        page.rowconfigure(0, weight=1)
+    def _section(self, column: ttk.Frame, title: str, help_text: str = "") -> ttk.Frame:
+        card = self._card(column, padding=(18, 14))
+        card.pack(fill=tk.X, pady=(12 if column.pack_slaves() else 0, 0))
+        heading = ttk.Frame(card, style="Surface.TFrame")
+        heading.pack(fill=tk.X, pady=(0, 8))
+        ttk.Label(heading, text=title, style="CardTitle.TLabel").pack(side=tk.LEFT)
+        if help_text:
+            self._help_button(heading, help_text).pack(side=tk.LEFT, padx=(8, 0))
+        body = ttk.Frame(card, style="Surface.TFrame")
+        body.pack(fill=tk.X)
+        return body
 
-        printer = self._card(page)
-        printer.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
-        ttk.Label(printer, text="Destino de impresión", style="CardTitle.TLabel").pack(anchor="w")
-        ttk.Label(
-            printer,
-            text=(
-                "La impresora predeterminada recibe los trabajos que no indican otro destino.\n\n"
-                "Impresora de red: escribe su IP y puerto RAW, normalmente 9100.\n\n"
-                "Impresora USB: usa 127.0.0.1, activa el puente USB, selecciona la impresora "
-                "de Windows y configura el mismo puerto en ambos lugares."
-            ),
-            style="Muted.TLabel",
-            justify=tk.LEFT,
-            wraplength=360,
-        ).pack(anchor="w", fill=tk.X, pady=(14, 18))
-        ttk.Button(
-            printer,
-            text="Configurar impresora",
-            style="Outline.TButton",
-            command=lambda: self._show_page("printers"),
-        ).pack(fill=tk.X, side=tk.BOTTOM)
+    def _build_printers_page(self, page: ttk.Frame) -> None:
+        left, right = self._settings_layout(page, "Al guardar, el servidor activo se reiniciará.")
+        network = self._section(
+            left, "Destino", "La impresora predeterminada recibe los trabajos sin destino explícito."
+        )
+        network.columnconfigure(1, weight=1)
+        self._labeled_entry(
+            network, 0, "Host o dirección IP", self.printer_host_var,
+            "Para USB usa 127.0.0.1. Para imprimir por red, usa la IP de la impresora.",
+        )
+        self._labeled_entry(
+            network, 1, "Puerto", self.printer_port_var,
+            "Normalmente es 9100. Para USB debe coincidir con el puerto del puente.",
+        )
 
-        connection = self._card(page)
-        connection.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
-        ttk.Label(connection, text="Conexión y certificados", style="CardTitle.TLabel").pack(anchor="w")
-        ttk.Label(
-            connection,
-            text=(
-                "Host API 0.0.0.0 hace que Moviu escuche en la red local; los clientes se conectan "
-                "usando la IP local mostrada por la aplicación.\n\n"
-                "Para preparar un cliente: inicia el servidor, abre allí el portal HTTP, comprueba "
-                "la huella, instala el certificado CA y después utiliza la URL HTTPS con la API key."
-            ),
-            style="Muted.TLabel",
-            justify=tk.LEFT,
-            wraplength=360,
-        ).pack(anchor="w", fill=tk.X, pady=(14, 10))
-        ttk.Label(connection, text="Portal para clientes", style="FieldLabel.TLabel").pack(
-            anchor="w", pady=(4, 6)
+        paper = self._section(left, "Papel y corte")
+        paper.columnconfigure(1, weight=1)
+        for row, label in enumerate(("Ancho de papel", "Oscuridad", "Margen de corte")):
+            ttk.Label(paper, text=label).grid(row=row, column=0, sticky="w", padx=(0, 14), pady=8)
+        self.width_combo = ttk.Combobox(
+            paper, textvariable=self.printer_width_var,
+            values=[printer_width_label(w) for w in dict.fromkeys((576, 384, self.config.printer_width))],
+            width=12, state="readonly",
         )
-        ttk.Entry(connection, textvariable=self.certificate_url_var, state="readonly").pack(fill=tk.X)
-        help_actions = ttk.Frame(connection, style="Surface.TFrame")
-        help_actions.pack(fill=tk.X, pady=(10, 0), side=tk.BOTTOM)
-        ttk.Button(help_actions, text="Copiar URL", command=self._copy_certificate_url).pack(
-            side=tk.LEFT
-        )
-        ttk.Button(
-            help_actions,
-            text="Ir a Conexión",
-            style="Outline.TButton",
-            command=lambda: self._show_page("connection"),
-        ).pack(side=tk.RIGHT)
-
-    def _build_advanced_panel(self, panel: ttk.Frame) -> None:
-        ttk.Label(panel, text="Configuración avanzada", style="AdvancedTitle.TLabel").pack(anchor="w")
-        ttk.Label(
-            panel,
-            text="Puente USB y herramientas técnicas.",
-            style="AdvancedMuted.TLabel",
-        ).pack(anchor="w", pady=(4, 14))
-        self.accordions: dict[str, tuple[ttk.Button, ttk.Frame, str, bool]] = {}
-
-        scroll_host = ttk.Frame(panel, style="Advanced.TFrame")
-        scroll_host.pack(fill=tk.BOTH, expand=True)
-        self.advanced_canvas = tk.Canvas(
-            scroll_host,
-            bg="#0a1929",
-            highlightthickness=0,
-            borderwidth=0,
-            width=270,
-        )
-        advanced_scrollbar = ttk.Scrollbar(
-            scroll_host,
-            orient=tk.VERTICAL,
-            command=self.advanced_canvas.yview,
-        )
-        self.advanced_canvas.configure(yscrollcommand=advanced_scrollbar.set)
-        self.advanced_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        advanced_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        content = ttk.Frame(self.advanced_canvas, style="Advanced.TFrame")
-        self.advanced_canvas_window = self.advanced_canvas.create_window(
-            (0, 0),
-            window=content,
-            anchor="nw",
-        )
-        content.bind(
-            "<Configure>",
-            lambda _event: self.advanced_canvas.configure(
-                scrollregion=self.advanced_canvas.bbox("all")
-            ),
-        )
-        self.advanced_canvas.bind(
-            "<Configure>",
-            lambda event: self.advanced_canvas.itemconfigure(
-                self.advanced_canvas_window,
-                width=event.width,
-            ),
-        )
-        self.advanced_canvas.bind("<MouseWheel>", self._scroll_advanced_panel)
-        self.advanced_canvas.bind("<Button-4>", self._scroll_advanced_panel)
-        self.advanced_canvas.bind("<Button-5>", self._scroll_advanced_panel)
-
-        bridge = self._accordion(content, "bridge", "Puente USB", expanded=True)
-        bridge_help = ttk.Frame(bridge, style="AdvancedBody.TFrame")
-        bridge_help.pack(fill=tk.X, pady=(0, 8))
-        ttk.Label(bridge_help, text="Convierte TCP en impresión USB", style="AdvancedLabel.TLabel").pack(
-            side=tk.LEFT
-        )
-        self._help_button(
-            bridge_help,
-            "Recibe trabajos en un puerto TCP local y los entrega a la impresora USB seleccionada. Configura 127.0.0.1 y el mismo puerto como impresora predeterminada.",
-        ).pack(side=tk.RIGHT)
+        self.width_combo.grid(row=0, column=1, columnspan=2, sticky="ew", pady=5)
+        ttk.Scale(
+            paper, variable=self.printer_gamma_var, from_=200, to=1000, orient=tk.HORIZONTAL,
+        ).grid(row=1, column=1, sticky="ew", padx=(0, 8))
+        ttk.Label(paper, textvariable=self.printer_gamma_str, width=4).grid(row=1, column=2, sticky="e")
+        ttk.Spinbox(
+            paper, textvariable=self.cut_margin_lines_var, from_=0, to=20, width=5
+        ).grid(row=2, column=1, sticky="ew", padx=(0, 8), pady=5)
+        ttk.Label(paper, text="líneas", style="Muted.TLabel").grid(row=2, column=2, sticky="e")
         ttk.Checkbutton(
-            bridge,
-            text="Habilitar puente TCP a USB",
-            variable=self.bridge_enabled_var,
-        ).pack(anchor="w", pady=(0, 8))
-        ttk.Label(bridge, text="Impresora USB", style="AdvancedLabel.TLabel").pack(anchor="w")
+            paper, text="Simular impresión", variable=self.simulate_var
+        ).grid(row=3, column=0, columnspan=3, sticky="w", pady=(10, 0))
+
+        bridge = self._section(
+            right, "Puente USB",
+            "Recibe trabajos TCP y los envía a una impresora de Windows. "
+            "Usa 127.0.0.1 y el mismo puerto en Destino.",
+        )
+        ttk.Checkbutton(
+            bridge, text="Habilitar puente TCP a USB", variable=self.bridge_enabled_var
+        ).pack(anchor="w", pady=(0, 12))
+        selector = ttk.Frame(bridge, style="Surface.TFrame")
+        selector.pack(fill=tk.X)
+        selector.columnconfigure(0, weight=1)
+        ttk.Label(selector, text="Impresora USB").grid(row=0, column=0, sticky="w")
+        ttk.Button(selector, text="Actualizar", style="Link.TButton", command=self.refresh_printers).grid(
+            row=0, column=1, sticky="e"
+        )
         self.printer_combo = ttk.Combobox(bridge, textvariable=self.bridge_printer_var, state="readonly")
-        self.printer_combo.pack(fill=tk.X, pady=(4, 8))
-        ttk.Label(bridge, text="Puerto TCP", style="AdvancedLabel.TLabel").pack(anchor="w")
-        ttk.Entry(bridge, textvariable=self.bridge_port_var).pack(fill=tk.X, pady=(4, 8))
+        self.printer_combo.pack(fill=tk.X, pady=(4, 12))
+        ttk.Label(bridge, text="Puerto TCP").pack(anchor="w")
+        ttk.Entry(bridge, textvariable=self.bridge_port_var).pack(fill=tk.X, pady=(6, 12))
         ttk.Checkbutton(
-            bridge,
-            text="Arrancar automáticamente",
-            variable=self.bridge_autostart_var,
-        ).pack(anchor="w", pady=(0, 8))
-        ttk.Label(bridge, textvariable=self.bridge_status_var, style="AdvancedStatus.TLabel").pack(
-            anchor="w", pady=(0, 8)
+            bridge, text="Iniciar al abrir Moviu", variable=self.bridge_autostart_var
+        ).pack(anchor="w")
+        ttk.Frame(bridge, style="Divider.TFrame", height=1).pack(fill=tk.X, pady=16)
+        ttk.Label(bridge, textvariable=self.bridge_status_var, style="Muted.TLabel", wraplength=320).pack(
+            anchor="w", pady=(0, 12)
         )
-        bridge_actions = ttk.Frame(bridge, style="AdvancedBody.TFrame")
-        bridge_actions.pack(fill=tk.X)
-        ttk.Button(bridge_actions, text="Actualizar", command=self.refresh_printers).pack(side=tk.LEFT)
-        ttk.Button(bridge_actions, text="Iniciar", command=self.start_bridge).pack(side=tk.LEFT, padx=5)
-        ttk.Button(bridge_actions, text="Detener", command=self.stop_bridge).pack(side=tk.RIGHT)
-        ttk.Button(
-            bridge,
-            text="Guardar configuración del puente",
-            command=self.save_settings,
-        ).pack(fill=tk.X, pady=(8, 0))
+        ttk.Button(bridge, text="Iniciar", command=self.start_bridge).pack(side=tk.LEFT)
+        ttk.Button(bridge, text="Detener", command=self.stop_bridge).pack(side=tk.LEFT, padx=(8, 0))
 
-        network = self._accordion(content, "network", "Acceso de red")
-        ttk.Label(
-            network,
-            text="La dirección, el puerto y la API key se administran desde la página Conexión.",
-            style="AdvancedMuted.TLabel",
-            wraplength=240,
-        ).pack(anchor="w", fill=tk.X, pady=(0, 8))
-        ttk.Button(
-            network,
-            text="Ir a Conexión",
-            command=lambda: self._show_page("connection"),
-        ).pack(fill=tk.X)
-        network_button = ttk.Button(
-            network,
-            text="Habilitar acceso en la red local",
-            command=self.enable_local_network_access,
+    def _build_connection_page(self, page: ttk.Frame) -> None:
+        left, right = self._settings_layout(
+            page, "Guarda la red antes de regenerar certificados o habilitar el firewall."
         )
-        network_button.pack(fill=tk.X, pady=(8, 0))
-        self.local_network_buttons.append(network_button)
-        ttk.Button(
-            network,
-            text="Retirar acceso del firewall",
-            command=self.disable_local_network_access,
-        ).pack(fill=tk.X, pady=(4, 0))
+        network = self._section(left, "Red")
+        network.columnconfigure(1, weight=1)
+        scopes = ttk.Frame(network, style="Surface.TFrame")
+        scopes.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
+        for label, host in (("Solo este equipo", "127.0.0.1"), ("Red local", "0.0.0.0")):
+            ttk.Radiobutton(
+                scopes, text=label, variable=self.host_var, value=host, command=self._change_connection_scope,
+            ).pack(side=tk.LEFT, padx=(0, 14))
+        self.api_host_entry = self._labeled_entry(
+            network, 1, "Host API", self.host_var,
+            "0.0.0.0 acepta conexiones por red. 127.0.0.1 solo permite las de este equipo.",
+        )
+        self._labeled_entry(
+            network, 2, "Puerto API", self.port_var,
+            "Puerto HTTPS de Moviu. El portal de certificados usa el puerto siguiente.",
+        )
+        ttk.Label(network, text="URL HTTPS").grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 5))
+        ttk.Entry(network, textvariable=self.full_url_var, state="readonly").grid(
+            row=4, column=0, columnspan=2, sticky="ew"
+        )
 
-        security = self._accordion(content, "security", "Seguridad y certificados")
-        for label, command in [
+        key = self._section(left, "API key", NO_API_KEY_WARNING)
+        ttk.Entry(key, textvariable=self.api_key_var, state="readonly").pack(fill=tk.X)
+        actions = ttk.Frame(key, style="Surface.TFrame")
+        actions.pack(fill=tk.X, pady=(8, 12))
+        ttk.Button(actions, text="Copiar API key", command=self._copy_api_key).pack(side=tk.LEFT)
+        ttk.Button(actions, text="Regenerar", command=self.regenerate_api_key).pack(side=tk.LEFT, padx=8)
+        ttk.Checkbutton(
+            key, text="Permitir impresión sin API key", variable=self.allow_without_api_key_var,
+            command=self._change_api_key_mode,
+        ).pack(anchor="w")
+        ttk.Label(key, text="Solo en redes privadas de confianza.", style="Muted.TLabel").pack(
+            anchor="w", padx=(22, 0), pady=(2, 0)
+        )
+
+        cert = self._section(
+            right, "Certificados",
+            "En cada dispositivo cliente, abre el portal e instala el certificado CA para usar HTTPS.",
+        )
+        ttk.Label(cert, text="Portal de instalación (HTTP)").pack(anchor="w", pady=(0, 5))
+        ttk.Entry(cert, textvariable=self.certificate_url_var, state="readonly").pack(fill=tk.X)
+        portal = ttk.Frame(cert, style="Surface.TFrame")
+        portal.pack(fill=tk.X, pady=(8, 0))
+        ttk.Button(portal, text="Abrir portal de instalación", command=self.open_certificate_portal).pack(
+            side=tk.LEFT
+        )
+        ttk.Button(portal, text="Copiar URL", style="Link.TButton", command=self._copy_certificate_url).pack(
+            side=tk.LEFT, padx=(8, 0)
+        )
+        ttk.Frame(cert, style="Divider.TFrame", height=1).pack(fill=tk.X, pady=12)
+        for label, command in (
             ("Generar certificados SSL", self.generate_certs),
             ("Instalar en Windows", self.install_cert_locally),
             ("Exportar certificado CA", self.export_cert),
-            ("Abrir portal de instalación", self.open_certificate_portal),
-        ]:
-            ttk.Button(security, text=label, command=command).pack(fill=tk.X, pady=3)
+        ):
+            ttk.Button(cert, text=label, command=command).pack(fill=tk.X, pady=3)
 
-        diagnostics = self._accordion(content, "diagnostics", "Diagnóstico y registros")
-        ttk.Button(diagnostics, text="Ver actividad", command=lambda: self._show_page("activity")).pack(
-            fill=tk.X, pady=3
+        firewall = self._section(right, "Firewall")
+        enable = ttk.Button(
+            firewall, text="Habilitar acceso en la red local", command=self.enable_local_network_access
         )
-        ttk.Button(diagnostics, text="Abrir simulaciones", command=self.open_simulations).pack(
-            fill=tk.X, pady=3
+        enable.pack(fill=tk.X)
+        self.local_network_buttons.append(enable)
+        ttk.Button(firewall, text="Retirar acceso del firewall", command=self.disable_local_network_access).pack(
+            fill=tk.X, pady=(6, 0)
         )
-        ttk.Button(diagnostics, text="Buscar actualizaciones", command=self._manual_update_check).pack(
-            fill=tk.X, pady=3
+
+    def _build_settings_page(self, page: ttk.Frame) -> None:
+        left, right = self._settings_layout(page)
+        behavior = self._section(left, "Inicio")
+        ttk.Checkbutton(
+            behavior, text="Ejecutar Moviu al iniciar sesión", variable=self.auto_start_var
+        ).pack(anchor="w", pady=5)
+        ttk.Checkbutton(
+            behavior, text="Iniciar servidor al abrir Moviu", variable=self.server_autostart_var
+        ).pack(anchor="w", pady=5)
+        ttk.Frame(behavior, style="Divider.TFrame", height=1).pack(fill=tk.X, pady=14)
+        ttk.Label(behavior, text="Al abrir Moviu", style="BodyStrong.TLabel").pack(anchor="w", pady=(0, 8))
+        for label, value in (("Modo fácil", "simple"), ("Modo avanzado", "advanced")):
+            ttk.Radiobutton(
+                behavior, text=label, value=value, variable=self.default_interface_mode_var
+            ).pack(side=tk.LEFT, padx=(0, 12))
+
+        templates = self._section(left, "Plantillas")
+        ttk.Button(
+            templates, text="Usar plantilla de configuración", command=self.open_setup_wizard
+        ).pack(fill=tk.X)
+
+        updates = self._section(right, "Actualizaciones")
+        self.update_status_var = tk.StringVar(value=f"Versión instalada: v{VERSION}")
+        ttk.Label(updates, textvariable=self.update_status_var, style="InfoBadge.TLabel").pack(anchor="w")
+        self.update_button = ttk.Button(
+            updates, text="Buscar actualizaciones", command=self._manual_update_check
         )
-        self._bind_advanced_scroll(content)
+        self.update_button.pack(fill=tk.X, pady=(16, 6))
+        ttk.Button(updates, text="Ver novedades", command=self._show_changelog).pack(fill=tk.X)
+        ttk.Frame(updates, style="Divider.TFrame", height=1).pack(fill=tk.X, pady=16)
+        ttk.Label(updates, text="Token de GitHub (opcional)").pack(anchor="w", pady=(0, 6))
+        ttk.Entry(updates, textvariable=self.github_token_var, show="*").pack(fill=tk.X)
+
+    def _build_help_page(self, page: ttk.Frame) -> None:
+        page.columnconfigure((0, 1), weight=1, uniform="help")
+        printer = self._card(page)
+        printer.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        self._summary_title(printer, "Impresoras", "printers")
+        for label, hint in (
+            ("De red", "Indica la IP de la impresora y el puerto TCP, normalmente 9100."),
+            ("USB", "Activa el puente USB y selecciona la impresora de Windows. "
+                    "En Destino usa 127.0.0.1 y el puerto del puente."),
+            ("Simulación", "Activa Simular impresión y consulta los trabajos guardados en Actividad."),
+        ):
+            ttk.Label(printer, text=label, style="BodyStrong.TLabel").pack(anchor="w", pady=(18, 4))
+            ttk.Label(printer, text=hint, style="Muted.TLabel", wraplength=320).pack(anchor="w")
+
+        connection = self._card(page)
+        connection.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        self._summary_title(connection, "Conexión", "connection")
+        ttk.Label(connection, text="Acceso desde otro equipo", style="BodyStrong.TLabel").pack(
+            anchor="w", pady=(18, 4)
+        )
+        ttk.Label(
+            connection,
+            text="Selecciona Red local, guarda los cambios y habilita el acceso en el firewall. "
+                 "Inicia el servidor y usa la URL HTTPS con la API key si está activada.",
+            style="Muted.TLabel", wraplength=320,
+        ).pack(anchor="w")
+        ttk.Label(connection, text="Certificado", style="BodyStrong.TLabel").pack(anchor="w", pady=(18, 4))
+        ttk.Label(
+            connection, text="Abre el portal en el dispositivo cliente, verifica la huella e instala la CA.",
+            style="Muted.TLabel", wraplength=320,
+        ).pack(anchor="w")
+        ttk.Entry(connection, textvariable=self.certificate_url_var, state="readonly").pack(
+            fill=tk.X, pady=(12, 6)
+        )
+        ttk.Button(connection, text="Copiar URL", command=self._copy_certificate_url).pack(anchor="w")
 
     def _card(self, parent: ttk.Frame, padding: tuple[int, int] = (18, 16)) -> ttk.Frame:
-        return ttk.Frame(parent, style="Surface.TFrame", padding=padding)
+        return ttk.Frame(parent, style="Card.TFrame", padding=padding)
 
     def _labeled_entry(
         self,
@@ -1270,12 +1037,12 @@ class DesktopApp:
         help_text: str | None = None,
     ) -> ttk.Entry:
         label_frame = ttk.Frame(parent, style="Surface.TFrame")
-        label_frame.grid(row=row, column=0, sticky="w", pady=7)
+        label_frame.grid(row=row, column=0, sticky="w", pady=5)
         ttk.Label(label_frame, text=label, style="FieldLabel.TLabel").pack(side=tk.LEFT)
         if help_text:
             self._help_button(label_frame, help_text).pack(side=tk.LEFT, padx=(5, 0))
-        entry = ttk.Entry(parent, textvariable=variable)
-        entry.grid(row=row, column=1, sticky="ew", padx=(14, 0), pady=7)
+        entry = ttk.Entry(parent, textvariable=variable, width=12)
+        entry.grid(row=row, column=1, sticky="ew", padx=(14, 0), pady=5)
         return entry
 
     def _help_button(self, parent: tk.Misc, text: str) -> ttk.Button:
@@ -1283,77 +1050,25 @@ class DesktopApp:
         self.help_tooltips.append(HelpTooltip(button, text))
         return button
 
-    def _accordion(
-        self,
-        parent: ttk.Frame,
-        key: str,
-        title: str,
-        expanded: bool = False,
-    ) -> ttk.Frame:
-        wrapper = ttk.Frame(parent, style="Advanced.TFrame")
-        wrapper.pack(fill=tk.X, pady=4)
-        header = ttk.Button(
-            wrapper,
-            text=f"{'-' if expanded else '+'}  {title}",
-            style="Accordion.TButton",
-            command=lambda: self._toggle_accordion(key),
-        )
-        header.pack(fill=tk.X)
-        body = ttk.Frame(wrapper, style="AdvancedBody.TFrame", padding=(10, 10))
-        if expanded:
-            body.pack(fill=tk.X)
-        self.accordions[key] = (header, body, title, expanded)
-        return body
-
-    def _toggle_accordion(self, key: str) -> None:
-        header, body, title, expanded = self.accordions[key]
-        expanded = not expanded
-        header.configure(text=f"{'-' if expanded else '+'}  {title}")
-        if expanded:
-            body.pack(fill=tk.X)
-        else:
-            body.pack_forget()
-        self.accordions[key] = (header, body, title, expanded)
-
-    def _scroll_advanced_panel(self, event: tk.Event) -> None:
-        if getattr(event, "num", None) == 4:
-            direction = -1
-        elif getattr(event, "num", None) == 5:
-            direction = 1
-        else:
-            direction = -1 if getattr(event, "delta", 0) > 0 else 1
-        self.advanced_canvas.yview_scroll(direction, "units")
-
-    def _bind_advanced_scroll(self, widget: tk.Misc) -> None:
-        widget.bind("<MouseWheel>", self._scroll_advanced_panel, add="+")
-        widget.bind("<Button-4>", self._scroll_advanced_panel, add="+")
-        widget.bind("<Button-5>", self._scroll_advanced_panel, add="+")
-        for child in widget.winfo_children():
-            self._bind_advanced_scroll(child)
-
-    def _toggle_advanced_panel(self) -> None:
-        if self.root.state() == "normal":
-            self.root.geometry(f"{self.root.winfo_width()}x{self.root.winfo_height()}")
-        self.advanced_panel_visible = not self.advanced_panel_visible
-        if self.advanced_panel_visible:
-            self.layout_shell.columnconfigure(2, minsize=310)
-            self.advanced_panel.grid()
-            self.advanced_toggle_btn.configure(text="Ocultar panel")
-        else:
-            self.advanced_panel.grid_remove()
-            self.layout_shell.columnconfigure(2, minsize=0)
-            self.advanced_toggle_btn.configure(text="Mostrar panel")
-
     def _show_page(self, destination: str) -> None:
+        self.viewport.reset()
         for tooltip in self.help_tooltips:
             tooltip.pinned = False
             tooltip.hide()
-        page = self.pages[destination]
-        page.tkraise()
+        # Unmap hidden controls so keyboard navigation stays on the active page.
+        for key, page in self.pages.items():
+            if key == destination:
+                page.grid(row=1, column=0, sticky="nsew")
+            else:
+                page.grid_remove()
         titles = dict(NAV_ITEMS)
         self.page_title_var.set(titles[destination])
         for key, button in self.nav_buttons.items():
-            button.configure(style="NavActive.TButton" if key == destination else "Nav.TButton")
+            active = key == destination
+            button.configure(
+                style="NavActive.TButton" if active else "Nav.TButton",
+                image=self.theme.icon(key, BLUE if active else MUTED),
+            )
 
     def _refresh_activity_summary(self) -> None:
         if self._closing:
@@ -1366,11 +1081,13 @@ class DesktopApp:
                 message_var.set(message if len(message) <= 82 else f"{message[:79]}...")
                 self.activity_time_vars[index].set(event.time_label)
                 style = "DangerDot.TLabel" if event.level in {"ERROR", "CRITICAL"} else "InfoDot.TLabel"
-                self.activity_dots[index].configure(style=style)
+                for dot in self.activity_dots[index]:
+                    dot.configure(style=style, text="●")
             else:
                 message_var.set("Sin actividad reciente" if index == 0 else "")
                 self.activity_time_vars[index].set("")
-                self.activity_dots[index].configure(style="InfoDot.TLabel")
+                for dot in self.activity_dots[index]:
+                    dot.configure(text="")
         self.root.after(1200, self._refresh_activity_summary)
 
     def _queue_ui_callback(self, callback: Callable[[], None]) -> None:
@@ -1587,11 +1304,6 @@ class DesktopApp:
 
         ReleaseNotesDialog(self.root, f"Novedades - v{VERSION.lstrip('v')}", content)
 
-    def _create_card(self, parent: ttk.Frame, title: str) -> ttk.Labelframe:
-        card = ttk.Labelframe(parent, text=title, style="Card.TLabelframe")
-        card.columnconfigure(0, weight=1)
-        return card
-
     def open_setup_wizard(self) -> None:
         if self._setup_wizard is not None and self._setup_wizard.winfo_exists():
             self._setup_wizard.lift()
@@ -1671,7 +1383,7 @@ class DesktopApp:
             (self.api_key_var, candidate.api_key),
             (self.printer_host_var, candidate.printer_host),
             (self.printer_port_var, str(candidate.printer_port)),
-            (self.printer_width_var, str(candidate.printer_width)),
+            (self.printer_width_var, printer_width_label(candidate.printer_width)),
             (self.printer_gamma_var, candidate.printer_gamma),
             (self.cut_margin_lines_var, str(candidate.cut_margin_lines)),
             (self.simulate_var, candidate.simulate_printer),
@@ -1737,7 +1449,7 @@ class DesktopApp:
             printer_gamma = int(self.printer_gamma_var.get())
             cut_margin_lines = int(self.cut_margin_lines_var.get())
             if not 0 <= cut_margin_lines <= 20:
-                raise ValueError("El margen antes del corte debe estar entre 0 y 20 líneas")
+                raise ValueError("El margen de corte debe estar entre 0 y 20 líneas")
             simulate_printer = self.simulate_var.get()
             auto_start = self.auto_start_var.get()
             server_autostart = self.server_autostart_var.get()
@@ -1875,7 +1587,7 @@ class DesktopApp:
         if not self.bridge_enabled_var.get():
             messagebox.showinfo(
                 "Puente TCP → USB",
-                "Activa el interruptor 'Habilitar puente' para poder iniciarlo.",
+                "Activa «Habilitar puente TCP a USB» antes de iniciarlo.",
             )
             return
 
@@ -1929,12 +1641,8 @@ class DesktopApp:
             return
 
         display_host = self.config.host if self.config.host != "0.0.0.0" else get_local_ip()
-        self.status_title_var.set("Iniciando servidor")
-        self.status_desc_var.set(f"Preparando HTTPS en https://{display_host}:{self.config.port}")
+        self.status_desc_var.set("Preparando la conexión HTTPS.")
         self.server_badge_var.set("Iniciando")
-        self.server_badge_label.configure(style="InfoBadge.TLabel")
-        self.main_action_btn.configure(state="disabled")
-        self.stop_btn.configure(state="normal")
         self.full_url_var.set(f"https://{display_host}:{self.config.port}")
         token = object()
         self._server_start_token = token
@@ -1952,12 +1660,8 @@ class DesktopApp:
         ):
             self._server_start_token = None
             self.controller.announce_mdns()
-            self.status_title_var.set("Todo listo para imprimir")
-            self.status_desc_var.set(
-                f"Moviu está conectado en https://{display_host}:{self.config.port}"
-            )
+            self.status_desc_var.set("Listo para recibir trabajos de impresión.")
             self.server_badge_var.set("Servidor activo")
-            self.server_badge_label.configure(style="SuccessBadge.TLabel")
             logging.info("Servidor iniciado con SSL en %s", display_host)
             return
 
@@ -1984,10 +1688,8 @@ class DesktopApp:
     def stop_server(self) -> bool:
         self._server_start_token = None
         if not self.controller.stop():
-            self.status_title_var.set("No se pudo detener el servidor")
             self.status_desc_var.set("Cierra Moviu para finalizar los servicios en ejecución.")
             self.server_badge_var.set("Error al detener")
-            self.server_badge_label.configure(style="DangerBadge.TLabel")
             logging.error("El servidor no respondió al apagado")
             return False
         self._set_server_stopped_state(
@@ -1997,12 +1699,8 @@ class DesktopApp:
         return True
 
     def _set_server_stopped_state(self, description: str) -> None:
-        self.status_title_var.set("Servidor detenido")
         self.status_desc_var.set(description)
         self.server_badge_var.set("Servidor detenido")
-        self.server_badge_label.configure(style="DangerBadge.TLabel")
-        self.main_action_btn.configure(state="normal")
-        self.stop_btn.configure(state="disabled")
 
     def _update_endpoint_url(self) -> None:
         display_host = self.config.host if self.config.host != "0.0.0.0" else get_local_ip()
@@ -2028,6 +1726,12 @@ class DesktopApp:
         if server:
             return server.config.host, int(server.config.port)
         return self.config.host, self.config.port
+
+    def _copy_api_url(self) -> None:
+        self.root.clipboard_clear()
+        self.root.clipboard_append(self.full_url_var.get())
+        self.copy_url_btn.configure(text="Copiada")
+        self.root.after(1600, lambda: self.copy_url_btn.configure(text="Copiar URL"))
 
     def _copy_api_key(self) -> None:
         self.root.clipboard_clear()
@@ -2297,149 +2001,31 @@ class DesktopApp:
         logging.getLogger().addHandler(self.log_handler)
 
     def _setup_theme(self) -> None:
-        background = "#07111f"
-        sidebar = "#081827"
-        topbar = "#091625"
-        surface = "#102238"
-        advanced = "#0a1929"
-        text = "#f4f7fb"
-        muted = "#94a4b8"
-        blue = "#2d6cdf"
-        green = "#32c36c"
-        red = "#f25f68"
-
-        self.root.configure(bg=background)
-        style = ttk.Style()
-        try:
-            style.theme_use("clam")
-        except Exception:
-            pass
-
-        style.configure("TFrame", background=background)
-        style.configure("App.TFrame", background=background)
-        style.configure("Page.TFrame", background=background)
-        style.configure("Sidebar.TFrame", background=sidebar)
-        style.configure("Topbar.TFrame", background=topbar)
-        style.configure("Surface.TFrame", background=surface, relief="flat")
-        style.configure("ActivityRow.TFrame", background="#0d1d30")
-        style.configure("Advanced.TFrame", background=advanced)
-        style.configure("AdvancedBody.TFrame", background=surface)
-
-        style.configure("TLabel", background=background, foreground=text, font=("Segoe UI", 10))
-        style.configure("Sidebar.TLabel", background=sidebar, foreground=text)
-        style.configure("Brand.TLabel", background=sidebar, foreground=text, font=("Segoe UI Semibold", 18))
-        style.configure("BrandMeta.TLabel", background=sidebar, foreground=muted, font=("Segoe UI", 8))
-        style.configure("NavSection.TLabel", background=sidebar, foreground="#5f7895", font=("Segoe UI Semibold", 8))
-        style.configure("PageTitle.TLabel", background=topbar, foreground=text, font=("Segoe UI Semibold", 16))
-        style.configure("Update.TLabel", background=topbar, foreground="#58a6ff", font=("Segoe UI Semibold", 9))
-        style.configure("HeroTitle.TLabel", background=surface, foreground=text, font=("Segoe UI Semibold", 20))
-        style.configure("CardTitle.TLabel", background=surface, foreground=text, font=("Segoe UI Semibold", 11))
-        style.configure("Metric.TLabel", background=surface, foreground=text, font=("Segoe UI Semibold", 19))
-        style.configure("BodyStrong.TLabel", background=surface, foreground="#d9e3ef", font=("Segoe UI Semibold", 10))
-        style.configure("FieldLabel.TLabel", background=surface, foreground="#c4d0df", font=("Segoe UI", 9))
-        style.configure("Muted.TLabel", background=surface, foreground=muted, font=("Segoe UI", 9))
-        style.configure("Activity.TLabel", background="#0d1d30", foreground="#d9e3ef", font=("Segoe UI", 9))
-        style.configure("Status.TLabel", background=surface, foreground="#58a6ff", font=("Segoe UI", 9))
-        style.configure("InfoDot.TLabel", background="#0d1d30", foreground="#58a6ff", font=("Segoe UI Bold", 10))
-        style.configure("DangerDot.TLabel", background="#0d1d30", foreground=red, font=("Segoe UI Bold", 10))
-        style.configure("InfoBadge.TLabel", background="#12345d", foreground="#82b8ff", font=("Segoe UI Semibold", 9), padding=(8, 4))
-        style.configure("SuccessBadge.TLabel", background="#123d2d", foreground="#5cdd8b", font=("Segoe UI Semibold", 9), padding=(8, 4))
-        style.configure("DangerBadge.TLabel", background="#44242d", foreground="#ff8992", font=("Segoe UI Semibold", 9), padding=(8, 4))
-        style.configure("AdvancedTitle.TLabel", background=advanced, foreground=text, font=("Segoe UI Semibold", 15))
-        style.configure("AdvancedMuted.TLabel", background=advanced, foreground=muted, font=("Segoe UI", 8))
-        style.configure("AdvancedLabel.TLabel", background=surface, foreground="#c4d0df", font=("Segoe UI", 8))
-        style.configure("AdvancedStatus.TLabel", background=surface, foreground="#58a6ff", font=("Segoe UI", 8))
-
-        style.configure(
-            "TButton",
-            background="#163052",
-            foreground="#dce7f5",
-            padding=(10, 7),
-            borderwidth=0,
-            font=("Segoe UI Semibold", 9),
-        )
-        style.map(
-            "TButton",
-            background=[("active", "#204674"), ("disabled", "#17263a")],
-            foreground=[("disabled", "#60748a")],
-        )
-        style.configure("Primary.TButton", background=blue, foreground="#ffffff", padding=(14, 9))
-        style.map("Primary.TButton", background=[("active", "#3f7ef2"), ("disabled", "#1b3355")])
-        style.configure("Secondary.TButton", background="#10233a", foreground="#c9d6e5")
-        style.configure("Outline.TButton", background=surface, foreground="#72a8ff", borderwidth=1, relief="solid")
-        style.map("Outline.TButton", background=[("active", "#173453")])
-        style.configure("Link.TButton", background=surface, foreground="#72a8ff", padding=(6, 3))
-        style.map("Link.TButton", background=[("active", surface)], foreground=[("active", "#a4c8ff")])
-        style.configure(
-            "Help.TButton",
-            background="#173453",
-            foreground="#a4c8ff",
-            padding=(2, 0),
-            font=("Segoe UI Semibold", 8),
-        )
-        style.map("Help.TButton", background=[("active", "#204674")])
-        style.configure("Nav.TButton", background=sidebar, foreground="#a6b6c9", anchor="w", padding=(12, 10))
-        style.map("Nav.TButton", background=[("active", "#102a46")], foreground=[("active", text)])
-        style.configure("NavActive.TButton", background="#173a69", foreground="#ffffff", anchor="w", padding=(12, 10))
-        style.map("NavActive.TButton", background=[("active", "#1d4b86")])
-        style.configure("Accordion.TButton", background="#10233a", foreground="#dce7f5", anchor="w", padding=(10, 10))
-        style.map("Accordion.TButton", background=[("active", "#173553")])
-
-        style.configure(
-            "TEntry",
-            fieldbackground="#0a1727",
-            foreground="#dce7f5",
-            insertcolor="#ffffff",
-            bordercolor="#2a405b",
-            lightcolor="#2a405b",
-            darkcolor="#2a405b",
-            padding=7,
-        )
-        style.map("TEntry", fieldbackground=[("readonly", "#0a1727")], foreground=[("readonly", "#aebdd0")])
-        style.configure("TCombobox", fieldbackground="#0a1727", background="#163052", foreground="#dce7f5", padding=6)
-        style.map("TCombobox", fieldbackground=[("readonly", "#0a1727")], foreground=[("readonly", "#dce7f5")])
-        style.configure("TCheckbutton", background=surface, foreground="#c4d0df", font=("Segoe UI", 9))
-        style.map("TCheckbutton", background=[("active", surface)], foreground=[("active", text)])
-        style.configure("Wizard.TRadiobutton", background=surface, foreground=text, font=("Segoe UI Semibold", 11))
-        style.map("Wizard.TRadiobutton", background=[("active", surface)], foreground=[("active", text)])
-        for name, color in (("SimpleStart.TButton", blue), ("SimpleStop.TButton", "#ae3447")):
-            style.configure(name, background=color, foreground="#ffffff", font=("Segoe UI Semibold", 16), padding=(24, 16))
-            style.map(name, foreground=[("disabled", "#94a4b8")])
-        style.configure("Horizontal.TScale", background=surface, troughcolor="#0a1727")
-        style.configure(
-            "Update.Horizontal.TProgressbar",
-            background=blue,
-            troughcolor="#0a1727",
-            bordercolor="#0a1727",
-            lightcolor=blue,
-            darkcolor=blue,
-        )
-        style.configure("TSeparator", background="#1d3149")
+        self.theme = DesktopTheme(self.root)
+        # The minimum layout fits 125% scaling. Leave room for larger fonts on high-DPI screens.
+        self.ui_scale = max(1.0, round(self.root.winfo_fpixels("1i") / 120, 2))
 
     def _configure_window_hooks(self) -> None:
         self.root.protocol("WM_DELETE_WINDOW", self._minimize_to_background)
 
-    def _maximize_window(self) -> None:
-        """Try platform-specific ways to show the window maximized."""
-
-        try:
-            self.root.state("zoomed")  # Windows and many X11 window managers
+    def _size_window(self, mode: str) -> None:
+        """Start each layout centered, leaving space for window and desktop controls."""
+        screen_width, screen_height = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        available_width, available_height = screen_width - 24, screen_height - 80
+        simple = mode == "simple"
+        scale = self.ui_scale
+        self.root.minsize(
+            min(round((740 if simple else 1050) * scale), available_width),
+            min(round(680 * scale), available_height),
+        )
+        if self.root.state() != "normal":
             return
-        except Exception:
-            pass
-
-        try:
-            self.root.attributes("-zoomed", True)  # Some Linux environments
+        if self.root.tk.call("tk", "windowingsystem") == "x11" and self.root.attributes("-zoomed"):
             return
-        except Exception:
-            pass
-
-        try:
-            width = self.root.winfo_screenwidth()
-            height = self.root.winfo_screenheight()
-            self.root.geometry(f"{width}x{height}+0+0")
-        except Exception:
-            logging.debug("No se pudo maximizar la ventana automáticamente")
+        width = min(round((800 if simple else 1120) * scale), available_width)
+        height = min(round((700 if simple else 740) * scale), available_height)
+        x, y = (screen_width - width) // 2, (screen_height - height) // 2
+        self.root.geometry(f"{width}x{height}+{x}+{y}")
 
     def _register_signal_handlers(self) -> None:
         """Allow Ctrl+C/SIGINT to close the app cleanly."""
@@ -2480,7 +2066,7 @@ class UpdateProgressDialog(tk.Toplevel):
         self.title("Actualizando Moviu")
         self.geometry("500x245")
         self.resizable(False, False)
-        self.configure(bg="#07111f")
+        self.configure(bg=BACKGROUND)
         self.transient(parent)
         self.grab_set()
         self.protocol("WM_DELETE_WINDOW", lambda: None)
@@ -2571,7 +2157,7 @@ class ReleaseNotesDialog(tk.Toplevel):
         super().__init__(parent)
         self.title(title)
         self.geometry("700x600")
-        self.configure(bg="#0f172a")
+        self.configure(bg=BACKGROUND)
         
         self.transient(parent)
         self.grab_set()
@@ -2584,8 +2170,8 @@ class ReleaseNotesDialog(tk.Toplevel):
         text_area = tk.Text(
             frame, 
             wrap=tk.WORD, 
-            bg="#0f172a", 
-            fg="#cbd5e1", 
+            bg=SURFACE,
+            fg=BODY,
             font=("Segoe UI", 11),
             relief="flat",
             padx=15,
@@ -2595,10 +2181,10 @@ class ReleaseNotesDialog(tk.Toplevel):
         )
         
         # Configure tags for Markdown-like formatting
-        text_area.tag_configure("h1", font=("Segoe UI Bold", 20), foreground="#f8fafc", spacing1=15, spacing3=10)
-        text_area.tag_configure("h2", font=("Segoe UI Bold", 16), foreground="#f8fafc", spacing1=12, spacing3=8)
-        text_area.tag_configure("h3", font=("Segoe UI Bold", 13), foreground="#f8fafc", spacing1=10, spacing3=5)
-        text_area.tag_configure("bold", font=("Segoe UI Bold", 11), foreground="#f1f5f9")
+        text_area.tag_configure("h1", font=("Segoe UI Bold", 20), foreground=INK, spacing1=15, spacing3=10)
+        text_area.tag_configure("h2", font=("Segoe UI Bold", 16), foreground=INK, spacing1=12, spacing3=8)
+        text_area.tag_configure("h3", font=("Segoe UI Bold", 13), foreground=INK, spacing1=10, spacing3=5)
+        text_area.tag_configure("bold", font=("Segoe UI Bold", 11), foreground=INK)
         text_area.tag_configure("bullet", lmargin1=20, lmargin2=40, spacing1=5)
         
         # Parse and insert content
@@ -2654,13 +2240,15 @@ class _TextHandler(logging.Handler):
 
     def attach(self, widget: tk.Text) -> None:
         self.widget = widget
-        existing = reversed(self.activity_feed.recent(100))
-        for event in existing:
-            self.append(f"{event.time_label} [{event.level}] {event.message}")
-        self.drain_pending()
+        for message in self.drain_pending():
+            self.append(message)
 
     def emit(self, record: logging.LogRecord) -> None:
-        self.activity_feed.add(record.levelname, record.getMessage(), record.created)
+        # Keep diagnostics in Actividad without displacing jobs on the home screen.
+        summary = getattr(record, "activity_summary", record.getMessage())
+        diagnostic = record.name.startswith(("uvicorn.", "moviu_server.mdns", "moviu_server.usb_bridge"))
+        if summary and (not diagnostic or record.levelno >= logging.WARNING):
+            self.activity_feed.add(record.levelname, summary, record.created)
         try:
             self.pending.put_nowait(self.format(record))
         except Full:

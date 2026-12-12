@@ -23,7 +23,7 @@
 
 ### Impresión sin API key
 
-Activa **Permitir impresión sin API key** en **Conexión**. Se persiste como `allow_without_api_key: true` y no cambia el alcance de conexión. **Solo este equipo** utiliza `host: "127.0.0.1"`; **Red local** utiliza `host: "0.0.0.0"`. La API HTTPS, el portal HTTP y el puente USB respetan ese host. Moviu advierte que se recomienda solo en redes privadas, controladas y seguras. Los servicios activos se reinician cuando cambia el modo de acceso.
+En **Conexión → Red**, elige **Solo este equipo** (`host: "127.0.0.1"`) o **Red local** (`host: "0.0.0.0"`). La API HTTPS, el portal HTTP y el puente USB respetan ese alcance. En **Conexión → API key**, activa **Permitir impresión sin API key**. Se guarda como `allow_without_api_key: true` y conserva el alcance. Usa esta opción solo en redes privadas y de confianza. Los servicios activos se reinician cuando cambia el modo de acceso.
 
 En este modo, `/api/print`, `/api/health` y `/api/printers` no requieren `X-API-Key`. Con **Solo este equipo**, el cliente debe conectarse por loopback y la API rechaza con `403` cualquier cliente remoto que alcance esos endpoints; las cabeceras de proxy no cambian esa comprobación. Con **Red local**, otros dispositivos pueden conectarse sin clave usando la IP real del equipo, por ejemplo `https://192.168.1.20:9000`, y el servidor se anuncia por mDNS. Habilita el firewall de la LAN si hace falta.
 
@@ -33,7 +33,7 @@ curl -k -X POST "https://127.0.0.1:9000/api/print" \
   -d '{"mode":"raw_text","content":"Prueba local sin API key"}'
 ```
 
-HTTPS y la configuración de la impresora de destino siguen vigentes. Al desactivar la opción se vuelve a exigir la clave existente y se conserva el host local; configura **Host API** como `0.0.0.0`, guarda y habilita el acceso en la red local para volver a recibir solicitudes por LAN.
+HTTPS y la configuración de la impresora de destino siguen vigentes. Desactivar la opción vuelve a exigir la clave existente. Si eliges **Red local**, puedes habilitar el acceso desde **Conexión → Firewall**.
 
 | Modo | Cliente | URL de ejemplo | `X-API-Key` |
 |---|---|---|---|
@@ -72,7 +72,7 @@ Una página web puede estar alojada en otro servidor: lo que debe ejecutarse en 
 | `simulate` | bool | Forzar simulación (no enviar a impresora física) |
 | `cut_margin_lines` | int | Líneas de avance antes del corte generado por Moviu, de 0 a 20 (opcional; usa la configuración global por defecto) |
 
-`cut_margin_lines` solo se aplica a los cortes que Moviu genera al rasterizar `html`, `image` o un PDF enviado a una térmica ESC/POS. Los modos `raw`, `raw_text`, `hybrid` y `zpl` conservan íntegramente los comandos enviados por el cliente. El valor global se configura en **Impresoras > Papel y renderizado > Margen antes del corte**, se guarda como `cut_margin_lines` y por defecto es de 2 líneas; la distancia física de cada línea depende de la impresora.
+`cut_margin_lines` solo se aplica a los cortes que Moviu genera al rasterizar `html`, `image` o un PDF enviado a una térmica ESC/POS. Los modos `raw`, `raw_text`, `hybrid` y `zpl` conservan íntegramente los comandos enviados por el cliente. El valor global se configura en **Impresoras → Papel y corte → Margen de corte** y se guarda como `cut_margin_lines`. El valor predeterminado es de 2 líneas. La distancia física de cada línea depende de la impresora.
 
 ### PrintResponse
 
@@ -466,7 +466,7 @@ La página web puede estar alojada fuera del equipo de Moviu, pero debe abrirse 
 
 Recibe bytes crudos por TCP y los envía a una impresora USB local.
 
-El puente integrado sigue disponible sin API key. Escucha en `127.0.0.1` con **Solo este equipo**, o en `0.0.0.0` con **Red local**. Activa **Habilitar puente**, selecciona la impresora USB y pulsa **Iniciar**. Su puerto sigue siendo el configurado en **Puente USB** (por defecto `9100`). El protocolo TCP crudo no utiliza cabeceras HTTP ni `X-API-Key`.
+En **Impresoras → Puente USB**, activa **Habilitar puente TCP a USB**, selecciona la impresora y pulsa **Iniciar**. El puente escucha en `127.0.0.1` con **Solo este equipo** o en `0.0.0.0` con **Red local**. El puerto predeterminado es `9100`. El protocolo TCP crudo no utiliza cabeceras HTTP ni `X-API-Key`.
 
 Para enviar un trabajo de la API sin clave explícitamente a ese puente, incluye el destino TCP local:
 

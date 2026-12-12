@@ -183,7 +183,6 @@ class StartupSetupTests(unittest.TestCase):
                     patch.object(DesktopApp, "_set_window_icon"),
                     patch.object(DesktopApp, "_setup_theme"),
                     patch.object(DesktopApp, "_build_ui"),
-                    patch.object(DesktopApp, "_maximize_window"),
                     patch.object(DesktopApp, "_configure_window_hooks"),
                     patch.object(DesktopApp, "_register_signal_handlers"),
                     patch.object(DesktopApp, "_check_single_instance"),

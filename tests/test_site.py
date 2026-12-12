@@ -20,8 +20,7 @@ class SiteParser(HTMLParser):
         super().__init__()
         self.ids: set[str] = set()
         self.links: list[str] = []
-        self.scripts: list[str] = []
-        self.stylesheets: list[str] = []
+        self.assets: set[str] = set()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = dict(attrs)
@@ -29,14 +28,14 @@ class SiteParser(HTMLParser):
             self.ids.add(element_id)
         if tag == "a" and (href := attributes.get("href")):
             self.links.append(href)
-        if tag == "script" and (src := attributes.get("src")):
-            self.scripts.append(src)
+        if tag in {"script", "img"} and (src := attributes.get("src")):
+            self.assets.add(src)
         if (
             tag == "link"
-            and attributes.get("rel") == "stylesheet"
+            and attributes.get("rel") in {"stylesheet", "icon", "preload"}
             and (href := attributes.get("href"))
         ):
-            self.stylesheets.append(href)
+            self.assets.add(href)
 
 
 class GitHubPagesTest(unittest.TestCase):
@@ -47,7 +46,7 @@ class GitHubPagesTest(unittest.TestCase):
         cls.parser.feed(cls.html)
 
     def test_local_assets_exist(self) -> None:
-        for asset in self.parser.scripts + self.parser.stylesheets:
+        for asset in self.parser.assets:
             parsed = urlparse(asset)
             if not parsed.scheme:
                 self.assertTrue((SITE / parsed.path).is_file(), asset)
@@ -71,6 +70,7 @@ class GitHubPagesTest(unittest.TestCase):
 
     def test_displayed_release_matches_application_version(self) -> None:
         self.assertIn(f"Versión actual <strong>v{VERSION}</strong>", self.html)
+        self.assertIn(f"Moviu Print Server <strong>v{VERSION}</strong>", self.html)
 
     def test_core_message_is_present(self) -> None:
         plain_text = re.sub(r"<[^>]+>", " ", self.html).lower()

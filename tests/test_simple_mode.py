@@ -1,16 +1,36 @@
+import logging
 import os
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from moviu_server.app import DesktopApp
+from moviu_server.app import DesktopApp, _TextHandler
 from moviu_server.config import AppConfig
-from moviu_server.ui_state import moviu_connection_addresses
+from moviu_server.ui_state import ActivityFeed, moviu_connection_addresses
 from tests.test_app_settings import Value
 
 
 class SimpleModeTests(unittest.TestCase):
+    def test_recent_activity_keeps_job_summaries_and_errors_while_log_retains_details(self):
+        feed = ActivityFeed()
+        handler = _TextHandler(None, feed)
+        for name, level, message, extra in (
+            ("root", logging.INFO, "Job 23 prepared", {"activity_summary": None}),
+            ("root", logging.INFO, "Trabajo guardado en /tmp/test", {"activity_summary": "Simulación guardada"}),
+            ("uvicorn.access", logging.INFO, "GET /api/health", {}),
+            ("uvicorn.error", logging.ERROR, "No se pudo iniciar el servidor", {}),
+        ):
+            handler.emit(logging.makeLogRecord(dict(name=name, msg=message, levelno=level, **extra)))
+
+        self.assertEqual(
+            [event.message for event in feed.recent()],
+            ["No se pudo iniciar el servidor", "Simulación guardada"],
+        )
+        self.assertEqual(handler.drain_pending(), [
+            "Job 23 prepared", "Trabajo guardado en /tmp/test", "GET /api/health", "No se pudo iniciar el servidor",
+        ])
+
     def test_addresses_contain_only_host_or_host_and_port(self):
         for host, expected in (("0.0.0.0", "192.168.1.20"), ("127.0.0.1", "127.0.0.1"), ("localhost", "127.0.0.1")):
             with self.subTest(host=host):
@@ -45,7 +65,7 @@ class SimpleModeTests(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get("DISPLAY") or os.name == "nt", "Requires a graphical display")
-class SimpleModeWindowTests(unittest.TestCase):
+class DesktopWindowTestCase(unittest.TestCase):
     def make_app(self, mode):
         def setup_logging(app):
             app.log_handler = MagicMock()
@@ -70,6 +90,8 @@ class SimpleModeWindowTests(unittest.TestCase):
         self.addCleanup(cleanup)
         return app
 
+
+class SimpleModeWindowTests(DesktopWindowTestCase):
     def test_simple_mode_hides_advanced_ui_and_shares_live_status_and_activity(self):
         app = self.make_app("simple")
         self.assertTrue(app.simple_shell.winfo_viewable())

@@ -4,7 +4,7 @@
 
 Moviu recibe los trabajos en el equipo conectado a la impresora. Desde otra PC de la misma red, una aplicación compatible envía la impresión a su API HTTPS con una API key. La PC cliente necesita confiar en el certificado de Moviu; para este flujo no necesita instalar Moviu ni el controlador de la impresora.
 
-La guía PDF incluye capturas reales de la interfaz de Moviu 1.6.0 y del portal de certificados, con recuadros y números sobre los lugares donde hacer clic. Las capturas se realizaron en Linux con datos de ejemplo; el puente USB se utiliza en Windows.
+Las capturas del PDF corresponden a Moviu 1.6.0 en Linux. Para ubicar los controles de la interfaz actual, sigue los pasos de esta página. El puente USB se utiliza en Windows.
 
 ## Equipos y direcciones del ejemplo
 
@@ -23,9 +23,9 @@ Sustituye las direcciones por las de tu instalación. Los equipos pueden usar ca
 ## Configurar el acceso en el equipo A
 
 1. Instala y abre Moviu siguiendo la [guía de instalación](INSTALLATION.md).
-2. Abre **Conexión**.
-3. Deja desmarcada **Permitir impresión sin API key** para seguir esta guía con autenticación. Desde v1.7.0 puedes activarla también para la LAN; Moviu advierte que se recomienda solo en redes privadas, controladas y seguras. En ese caso omite `X-API-Key` en las solicitudes.
-4. Configura **Host API** como `0.0.0.0` y **Puerto API** como `9000`.
+2. Si estás en **Modo fácil**, pulsa **Modo avanzado**. Abre **Conexión**.
+3. En **API key**, deja desmarcada **Permitir impresión sin API key** para seguir esta guía con autenticación. Usa la opción sin clave solo en redes privadas y de confianza. En ese caso omite `X-API-Key` en las solicitudes.
+4. En **Red**, elige **Red local** (`0.0.0.0`) y configura **Puerto API** como `9000`.
 5. Pulsa **Guardar cambios**. Si el servidor estaba activo, Moviu lo reinicia para aplicar la configuración.
 
 Consulta la IP de A en **URL HTTPS**. En Windows también puedes ejecutar `ipconfig` y buscar la dirección IPv4 del adaptador conectado a la red. Si hay varias interfaces, elige la IP accesible desde B. Conviene reservar esa dirección en el DHCP del router para que no cambie.
@@ -34,30 +34,30 @@ Consulta la IP de A en **URL HTTPS**. En Windows también puedes ejecutar `ipcon
 
 ### Impresora térmica de red
 
-1. Abre **Impresoras**.
+1. Abre **Impresoras → Destino**.
 2. En **Host o dirección IP**, escribe la IP de la impresora, por ejemplo `192.168.1.50`.
 3. En **Puerto**, escribe el puerto RAW de la impresora, normalmente `9100`.
-4. Ajusta el ancho de papel y pulsa **Guardar cambios**.
+4. Ajusta el ancho en **Papel y corte** y pulsa **Guardar cambios**.
 
 La aplicación de B se conecta a `192.168.1.20:9000`; Moviu se conecta a `192.168.1.50:9100`. Son destinos distintos. Si envías `printer.host` en una solicitud, ese valor selecciona la impresora de destino y reemplaza el destino predeterminado de Moviu.
 
 ### Impresora térmica USB en Windows
 
 1. Instala la impresora y comprueba que funcione desde Windows en A.
-2. En **Impresoras**, configura **Host o dirección IP** como `127.0.0.1` y **Puerto** como `9100`.
-3. Pulsa **Mostrar panel** si el panel **Configuración avanzada** está oculto.
-4. En **Puente USB**, activa **Habilitar puente TCP a USB** y selecciona la impresora instalada en **Impresora USB**. Usa **Actualizar** si hace falta volver a consultar la lista.
-5. Configura **Puerto TCP** como `9100`, pulsa **Guardar configuración del puente** y luego **Iniciar**. **Arrancar automáticamente** permite iniciarlo con Moviu.
+2. En **Impresoras → Destino**, configura **Host o dirección IP** como `127.0.0.1` y **Puerto** como `9100`.
+3. En **Impresoras → Puente USB**, activa **Habilitar puente TCP a USB** y selecciona la impresora instalada. Usa **Actualizar** si hace falta volver a consultar la lista.
+4. Configura **Puerto TCP** como `9100`. Si quieres que el puente arranque automáticamente, marca **Iniciar al abrir Moviu**.
+5. Pulsa **Guardar cambios** y luego **Iniciar** en **Puente USB**.
 
 El `127.0.0.1` de este destino se interpreta en A, donde Moviu accede al puente. B sigue utilizando la IP de A para conectarse a la API HTTPS. Las térmicas deben aceptar los comandos del modo elegido, por ejemplo ESC/POS para los tickets de esta guía. Para una impresora de oficina, consulta el [modo PDF y las impresoras del sistema](API_INTEGRACION.md).
 
 ## Preparar HTTPS y habilitar el firewall en A
 
-1. Con A conectado a la red definitiva, abre **Conexión** y pulsa **Generar certificados SSL**. Si Moviu solicita detener y reiniciar el servidor, acepta para aplicar el certificado.
-2. Pulsa **Habilitar acceso en la red local** y acepta la solicitud de permisos de administrador del sistema.
+1. Con A conectado a la red definitiva, abre **Conexión → Certificados** y pulsa **Generar certificados SSL**. Si Moviu solicita reiniciar el servidor, acepta para aplicar el certificado.
+2. En **Conexión → Firewall**, pulsa **Habilitar acceso en la red local** y acepta la solicitud de permisos de administrador del sistema.
 3. Vuelve a **Inicio**, pulsa **Iniciar servidor** si está detenido y espera el estado **Servidor activo**.
-4. En **Conexión**, copia la **URL HTTPS**, la URL del **Portal de certificado (HTTP)** y la clave mediante **Copiar API key**. Utiliza la clave real de esa instalación; la del PDF es un ejemplo.
-5. Pulsa **Abrir portal de instalación** y conserva la huella SHA-256 que Moviu muestra para compararla desde B.
+4. Vuelve a **Conexión**. Copia la **URL HTTPS** de **Red** y la clave mediante **Copiar API key**. Utiliza la clave de tu instalación.
+5. En **Certificados**, copia la URL del portal y pulsa **Abrir portal de instalación**. Conserva la huella SHA-256 que muestra Moviu para compararla desde B.
 
 | Puerto TCP predeterminado | Uso |
 |---|---|
@@ -85,7 +85,7 @@ sudo cp /ruta/a/moviu-ca.crt /usr/local/share/ca-certificates/
 sudo update-ca-certificates
 ```
 
-El botón **Instalar certificado en Windows** de Moviu instala la CA en A. Para que B confíe en HTTPS, la CA debe instalarse también en B. Algunos navegadores o programas mantienen un almacén propio; importa allí la misma CA si aún no confían en ella.
+El botón **Instalar en Windows** de Moviu instala la CA en A. Para que B confíe en HTTPS, instala la CA también en B. Si el navegador o programa usa un almacén propio, importa allí la misma CA.
 
 ## Configurar la aplicación y comprobar la conexión desde B
 
@@ -129,7 +129,7 @@ Invoke-RestMethod -Uri "$baseUrl/api/print" -Method Post `
 
 La respuesta debe indicar `status: simulated`. En A, abre **Actividad** y **Abrir simulaciones** para revisar el trabajo. Esto comprueba la recepción y el procesamiento sin gastar papel.
 
-Para imprimir el ticket en una térmica compatible con ESC/POS, desactiva **Simular impresora y guardar trabajos localmente** en A y guarda los cambios. Luego ejecuta desde B:
+Para imprimir el ticket en una térmica compatible con ESC/POS, desactiva **Simular impresión** en **Impresoras → Papel y corte** de A y guarda los cambios. Luego ejecuta desde B:
 
 ```powershell
 $payload.simulate = $false

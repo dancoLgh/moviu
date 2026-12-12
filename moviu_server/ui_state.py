@@ -16,9 +16,9 @@ NO_API_KEY_WARNING = (
 
 NAV_ITEMS = (
     ("home", "Inicio"),
+    ("activity", "Actividad"),
     ("printers", "Impresoras"),
     ("connection", "Conexión"),
-    ("activity", "Actividad"),
     ("settings", "Configuración"),
     ("help", "Ayuda"),
 )
@@ -38,6 +38,11 @@ def certificate_portal_url(api_host: str, portal_port: int, local_ip: str) -> st
 
     display_host = local_ip if api_host == "0.0.0.0" else api_host
     return f"http://{display_host}:{portal_port}/certificado"
+
+
+def printer_width_label(pixels: int) -> str:
+    """Known paper widths share the same label in the selector and the overview."""
+    return {576: "576 px (80 mm)", 384: "384 px (58 mm)"}.get(pixels, f"{pixels} px")
 
 
 def printer_route_label(

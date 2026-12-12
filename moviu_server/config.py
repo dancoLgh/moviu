@@ -11,7 +11,7 @@ from typing import Optional
 
 CONFIG_DIR = Path.home() / ".moviu_printer"
 CONFIG_FILE = CONFIG_DIR / "config.json"
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 
 
 @dataclass

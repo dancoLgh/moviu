@@ -1,15 +1,15 @@
 # Plantillas de configuración
 
-El asistente aparece en el primer inicio de una instalación nueva. También se puede abrir desde **Configuración → Usar plantilla de configuración**.
+El asistente aparece en el primer inicio. Para repetirlo, entra en **Modo avanzado → Configuración → Plantillas** y pulsa **Usar plantilla de configuración**.
 
-| Plantilla | Preguntas | Acceso | API key |
+| Plantilla | Opción de acceso | Host API | API key |
 |---|---|---|---|
-| Odoo, local (predeterminado) | Impresora y uso local o compartido | Solo este equipo, `127.0.0.1` | Desactivada |
-| Odoo, compartido | Impresora y modo de acceso | Red local, `0.0.0.0` | Obligatoria |
-| Odoo, compartido sin clave | Impresora y modo de acceso | Red local, `0.0.0.0` | Desactivada |
-| ChePos | Impresora | Solo este equipo, `127.0.0.1` | Desactivada |
+| Odoo | Solo en este equipo (predeterminado) | `127.0.0.1` | Desactivada |
+| Odoo | Red local con API key | `0.0.0.0` | Obligatoria |
+| Odoo | Red local sin API key | `0.0.0.0` | Desactivada |
+| ChePos | Solo en este equipo (automático) | `127.0.0.1` | Desactivada |
 
-Todas las plantillas activan el puente USB incluido, usan la impresora seleccionada y dirigen la impresión al puente local. Desactivan la simulación e inician el puente y el servidor al finalizar y cada vez que se abre Moviu. No agregan la aplicación al inicio de Windows; ese ajuste sigue siendo independiente.
+Todas las plantillas activan el puente USB incluido, usan la impresora seleccionada y dirigen la impresión al puente local. Desactivan la simulación e inician el puente y el servidor al finalizar y cada vez que se abre Moviu. Para abrir la aplicación al iniciar sesión, marca **Ejecutar Moviu al iniciar sesión** en **Configuración → Inicio**.
 
 El modo compartido de Odoo habilita los puertos configurados de HTTPS, del portal de certificados y del puente USB en el firewall para la red local. Los clientes HTTPS usan la IP real del equipo, no `0.0.0.0`, y envían la API key que aparece en **Conexión** solo si el modo elegido la requiere. Sin clave, se muestra una advertencia y se recomienda usar únicamente redes privadas, controladas y seguras. El protocolo TCP directo del puente no utiliza API key. En todos los modos, los clientes HTTPS deben confiar en la CA de Moviu.
 
@@ -17,7 +17,7 @@ Antes de finalizar se puede retroceder o salir sin aplicar la plantilla. Si la i
 
 ## Vista inicial
 
-Odoo y ChePos abren el **modo fácil**: estado del servidor, botón grande de inicio/parada, IP copiable sola o con puerto y actividad reciente. El botón **Modo avanzado** abre la interfaz completa. Cada plantilla define `default_interface_mode`; el usuario puede cambiar el valor guardado en **Configuración → Al abrir Moviu**. Cambiar de vista durante el uso no modifica por sí solo esa preferencia.
+Odoo y ChePos abren el **Modo fácil**. Pulsa **Modo avanzado** para ver todos los ajustes. Cada plantilla define `default_interface_mode`. Para cambiar esa preferencia, elige una vista en **Configuración → Inicio → Al abrir Moviu** y pulsa **Guardar cambios**. Cambiar de vista durante el uso conserva la preferencia.
 
 ## Añadir una plantilla
 

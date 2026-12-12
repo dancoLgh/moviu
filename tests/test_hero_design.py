@@ -35,6 +35,16 @@ class HeroDesignTests(unittest.TestCase):
             ["Menú", "Cerrar"],
         )
 
+    def test_product_visuals_have_intrinsic_dimensions_and_a_full_size_preview(self):
+        for selector in (".hero .printer", ".app-preview img"):
+            with self.subTest(selector=selector):
+                img = self.soup.select_one(selector)
+                with Image.open(SITE / img["src"]) as asset:
+                    self.assertEqual(asset.size, (int(img["width"]), int(img["height"])))
+        preview = self.soup.select_one(".app-preview a")
+        self.assertEqual(preview["href"], preview.img["src"])
+        self.assertTrue(preview.img["alt"])
+
     def test_copy_label_is_updated_without_replacing_its_icon(self):
         script = (SITE / "script.js").read_text(encoding="utf-8")
         styles = (SITE / "styles.css").read_text(encoding="utf-8")

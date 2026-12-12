@@ -24,25 +24,19 @@ class AccessMode:
 LOCAL_ACCESS = AccessMode(
     id="local",
     label="Solo en este equipo",
-    description="Imprime desde esta computadora, sin API key y sin compartir la impresora.",
+    description="Impresión sin API key, sin acceso desde otros equipos.",
 )
 SHARED_ACCESS = AccessMode(
     id="shared",
-    label="Compartir en la red local",
-    description=(
-        "Otros equipos podrán imprimir con API key. "
-        "Se habilitará el acceso en el firewall para tu red local."
-    ),
+    label="Red local con API key",
+    description="La API pedirá una clave para cada impresión.",
     shared=True,
     requires_api_key=True,
 )
 SHARED_WITHOUT_KEY_ACCESS = AccessMode(
     id="shared_without_key",
-    label="Compartir en la red local sin API key",
-    description=(
-        "Otros equipos podrán imprimir sin clave. "
-        "Se recomienda solo en redes privadas, controladas y seguras."
-    ),
+    label="Red local sin API key",
+    description="Cualquier equipo con acceso podrá imprimir. Solo para redes de confianza.",
     shared=True,
 )
 
@@ -60,19 +54,13 @@ CONFIGURATION_TEMPLATES = (
     ConfigurationTemplate(
         id="odoo",
         label="Odoo",
-        description=(
-            "Activa el puente USB y elige si imprimirás solo desde este equipo "
-            "o compartirás la impresora en tu red local."
-        ),
+        description="Imprime desde este equipo o comparte la impresora en tu red local.",
         access_modes=(LOCAL_ACCESS, SHARED_ACCESS, SHARED_WITHOUT_KEY_ACCESS),
     ),
     ConfigurationTemplate(
         id="chepos",
         label="ChePos",
-        description=(
-            "Elige tu impresora y empieza a imprimir desde este equipo. "
-            "Sin API key y sin compartir automáticamente."
-        ),
+        description="Imprime solo desde este equipo, sin API key.",
     ),
 )
 

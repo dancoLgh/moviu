@@ -27,6 +27,71 @@ class SetupWizardTests(unittest.TestCase):
         self.wizard.printer_var.set(name)
         self.wizard._validate_printer()
 
+    def test_clicking_a_template_description_updates_the_steps_immediately(self):
+        wizard = self.wizard
+        self.root.update()
+        self.assertEqual(len(wizard.progress.winfo_children()), 4)
+
+        _, _, chepos_hint = wizard.choices[1]
+        chepos_hint.event_generate("<Button-1>")
+        self.root.update()
+
+        self.assertEqual(wizard.template_var.get(), "chepos")
+        self.assertEqual(len(wizard.progress.winfo_children()), 3)
+        self.assertEqual(wizard.step, "template")
+        self.apply.assert_not_called()
+
+    def test_selected_printer_survives_refresh_and_back_navigation(self):
+        wizard = self.wizard
+        printer = r"\\POS-01\Ticket 80 mm"
+        self.printers.return_value = ["USB", printer]
+        wizard.next()
+        self.root.update()
+        wizard.printer_list.selection_set(printer)
+        self.root.update()
+        self.assertEqual(wizard.printer_var.get(), printer)
+        self.assertFalse(wizard.next_button.instate(["disabled"]))
+
+        self.printers.return_value = [printer, "USB"]
+        wizard.refresh_printers()
+        self.root.update()
+        self.assertEqual(wizard.printer_list.selection(), (printer,))
+        wizard.next()
+        wizard.back()
+        self.root.update()
+        self.assertEqual(wizard.printer_list.selection(), (printer,))
+
+    def test_first_printer_requires_an_explicit_keyboard_choice(self):
+        wizard = self.wizard
+        wizard.next()
+        self.root.update()
+        self.assertFalse(wizard.printer_list.selection())
+        self.assertTrue(wizard.next_button.instate(["disabled"]))
+
+        wizard.printer_list.focus_force()
+        for name in ("USB", "Etiquetas"):
+            wizard.printer_list.event_generate("<Down>")
+            self.root.update()
+            self.assertEqual(wizard.printer_var.get(), name)
+            self.assertFalse(wizard.next_button.instate(["disabled"]))
+
+    def test_linux_users_can_continue_without_a_usb_printer(self):
+        self.wizard.destroy()
+        manual = MagicMock(return_value=True)
+        self.printers.return_value = []
+        with patch("moviu_server.setup_wizard.sys.platform", "linux"):
+            wizard = SetupWizard(self.root, self.config, self.apply, on_manual=manual)
+            self.root.update()
+            self.assertTrue(wizard.manual_button.winfo_viewable())
+            wizard.next()
+            self.root.update()
+            self.assertIn("configuración manual", wizard.printer_hint.cget("text"))
+            self.assertTrue(wizard.next_button.instate(["disabled"]))
+            wizard.manual_button.invoke()
+        manual.assert_called_once_with()
+        self.apply.assert_not_called()
+        self.assertFalse(wizard.winfo_exists())
+
     def test_odoo_applies_only_after_printer_access_and_final_review(self):
         wizard = self.wizard
         self.assertEqual(wizard.step, "template")

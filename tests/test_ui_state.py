@@ -5,6 +5,7 @@ from moviu_server.ui_state import (
     NAV_ITEMS,
     certificate_portal_url,
     printer_route_label,
+    printer_width_label,
     tooltip_coordinates,
 )
 
@@ -37,7 +38,7 @@ class ActivityFeedTests(unittest.TestCase):
         self.assertEqual(len(destinations), len(set(destinations)))
         self.assertEqual(
             destinations,
-            ["home", "printers", "connection", "activity", "settings", "help"],
+            ["home", "activity", "printers", "connection", "settings", "help"],
         )
 
     def test_certificate_portal_uses_client_facing_host_and_next_port(self):
@@ -49,6 +50,11 @@ class ActivityFeedTests(unittest.TestCase):
             certificate_portal_url("localhost", 8001, "192.168.1.20"),
             "http://localhost:8001/certificado",
         )
+
+    def test_paper_width_labels_include_units_and_keep_custom_sizes(self):
+        self.assertEqual(printer_width_label(576), "576 px (80 mm)")
+        self.assertEqual(printer_width_label(384), "384 px (58 mm)")
+        self.assertEqual(printer_width_label(512), "512 px")
 
     def test_printer_route_identifies_matching_local_bridge(self):
         self.assertEqual(

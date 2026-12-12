@@ -45,9 +45,9 @@ Consulta la [guia de instalacion](docs/INSTALLATION.md) para el primer inicio, c
 
 ## Tres pasos
 
-1. Instala Moviu y sigue el asistente: elige Odoo o ChePos y selecciona tu impresora. Para impresoras de red puedes elegir **Configuración manual**.
-2. Elige en **Conexión** si usarás API key o impresión sin clave, y si aceptarás trabajos solo desde este equipo o desde la red local. Inicia el servidor y copia la URL HTTPS; copia también la clave si el modo la requiere.
-3. Envia el trabajo desde tu aplicacion.
+1. Instala Moviu. Para USB en Windows, elige **Odoo** o **ChePos** y selecciona la impresora. Para una impresora de red o Linux, elige **Configuración manual**.
+2. En **Modo avanzado → Conexión**, revisa el acceso y copia la URL HTTPS y, si corresponde, la API key.
+3. Si el servidor está detenido, inícialo en **Inicio**. Envía el trabajo desde tu aplicación.
 
 ```bash
 curl -k -X POST "https://127.0.0.1:9000/api/print" \
@@ -62,17 +62,28 @@ curl -k -X POST "https://127.0.0.1:9000/api/print" \
 
 En desarrollo puedes agregar `"simulate": true` para generar una vista previa sin enviar el trabajo a una impresora fisica.
 
-En el primer inicio, la plantilla **Odoo** activa el puente USB y permite elegir entre **Solo en este equipo** (`127.0.0.1`, sin API key) y **Compartir en la red local** (`0.0.0.0`, con o sin API key y acceso por firewall). **ChePos** solo pide la impresora y usa siempre este equipo, sin clave ni uso compartido. Al pulsar **Finalizar**, Moviu guarda todo e inicia el puente y el servidor; ambos volverán a iniciarse al abrir la aplicación. Puedes repetir el asistente en **Configuración → Usar plantilla de configuración**. Las instalaciones existentes conservan sus ajustes. Consulta las [plantillas y cómo añadir otra](docs/CONFIGURATION_TEMPLATES.md).
+Las [plantillas](docs/CONFIGURATION_TEMPLATES.md) inician el puente USB y el servidor al finalizar el asistente y cada vez que abres Moviu. **Odoo** permite imprimir en este equipo sin clave o compartir en la red local con o sin clave. **ChePos** usa este equipo sin clave.
 
-Para imprimir sin clave, activa **Permitir impresión sin API key** en **Conexión**. Elige independientemente **Solo este equipo** (`127.0.0.1`) o **Red local** (`0.0.0.0`); cambiar la autenticación conserva ese alcance. Moviu muestra una advertencia al activar la impresión sin clave: se recomienda solo en redes privadas, controladas y seguras. Los clientes omiten `X-API-Key` y siguen necesitando confiar en la CA de HTTPS. El puente USB y el portal de certificados respetan el alcance elegido.
+En **Conexión → Red**, elige **Solo este equipo** (`127.0.0.1`) o **Red local** (`0.0.0.0`). El puente USB y el portal de certificados respetan ese alcance.
 
-Al desactivar esta opción, vuelve a exigirse la API key existente. Para recibir trabajos desde otros dispositivos, configura **Host API** como `0.0.0.0`, guarda los cambios y habilita el acceso en la red local.
+Para imprimir sin clave, activa **Permitir impresión sin API key** en **Conexión → API key**. Úsalo solo en redes privadas y de confianza. Los clientes omiten `X-API-Key` y deben confiar en la CA de HTTPS. Desactivar la opción vuelve a exigir la clave existente y conserva el alcance.
 
 Consulta la [configuración paso a paso](docs/INSTALLATION.md#imprimir-sin-api-key-desde-este-equipo) y los [ejemplos sin clave para cURL, Python y JavaScript](docs/API_INTEGRACION.md#ejemplos-sin-api-key). En modo **Solo este equipo**, el navegador que envía la impresión debe estar en el equipo de Moviu; en **Red local** también puede estar en otro dispositivo de la LAN.
 
 ## Modo fácil y avanzado
 
-El modo fácil muestra el estado del servidor, un botón grande para iniciar o detener, la IP de Moviu con botones **Copiar IP** y **Copiar IP con puerto**, y la actividad reciente. El botón **Modo avanzado** abre la interfaz completa; **Modo fácil** permite volver. En **Configuración → Al abrir Moviu** puedes elegir la vista inicial. Las plantillas Odoo y ChePos abren el modo fácil; cada plantilla puede definir otro valor. Las instalaciones anteriores conservan el modo avanzado al actualizar.
+En **Modo fácil** puedes iniciar o detener el servidor, copiar la IP con o sin puerto y consultar la actividad reciente. Pulsa **Modo avanzado** para acceder a todos los ajustes.
+
+| Sección | Qué puedes hacer |
+|---|---|
+| **Inicio** | Consultar el estado e iniciar o detener el servidor. |
+| **Actividad** | Revisar los registros y abrir las simulaciones. |
+| **Impresoras** | Configurar el destino, el papel, el corte y el puente USB. |
+| **Conexión** | Configurar la red, la API key, los certificados y el firewall. |
+| **Configuración** | Elegir la vista inicial, repetir el asistente de plantillas y buscar actualizaciones. |
+| **Ayuda** | Consultar cómo conectar una impresora y preparar los equipos cliente. |
+
+El botón **Modo fácil** permite volver. Para guardar la vista inicial, ve a **Configuración → Inicio → Al abrir Moviu**. Odoo y ChePos abren el modo fácil. Las instalaciones anteriores conservan el modo avanzado al actualizar.
 
 ## Modos de impresion
 
@@ -115,7 +126,9 @@ La autenticación y el alcance son independientes: puedes exigir API key o desac
 
 Moviu no elimina el modelo de confianza de HTTPS; simplifica su generacion y administracion para que la puesta en marcha sea repetible.
 
-El boton **Abrir portal de instalacion** muestra primero la huella SHA-256 local para poder compararla con la pagina. El boton **Habilitar acceso en la red local** abre en el firewall el puerto HTTPS, el puerto HTTP de certificados y, si esta activo, el puerto del puente TCP a USB. En Windows las reglas usan `LocalSubnet`; en Linux usan las subredes IPv4 conectadas mediante UFW o firewalld. El puerto de una impresora remota no se abre porque esa conexion es saliente.
+En **Conexión → Certificados**, pulsa **Abrir portal de instalación** para comparar la huella SHA-256 local con la del portal.
+
+En **Conexión → Firewall**, **Habilitar acceso en la red local** abre los puertos de la API HTTPS, del portal HTTP y del puente USB si está habilitado. Las reglas usan `LocalSubnet` en Windows y las subredes IPv4 conectadas mediante UFW o firewalld en Linux. El puerto de una impresora remota queda fuera porque la conexión es saliente.
 
 ## 100% vibe coding
 
@@ -146,8 +159,8 @@ python -m unittest discover -s tests
 Las releases se generan automaticamente al subir una etiqueta `v*`. Antes de crearla, actualiza `VERSION` en `moviu_server/config.py` y confirma que coincida con la etiqueta:
 
 ```bash
-git tag v1.7.0
-git push origin v1.7.0
+git tag v1.8.0
+git push origin v1.8.0
 ```
 
 GitHub Actions ejecuta las pruebas, compila Windows y Linux, genera las notas de la release y publica ambos binarios. Si alguna prueba o compilacion falla, la release no se crea.

@@ -16,7 +16,10 @@ def render_certificate_portal(
     safe_download_url = escape(download_url, quote=True)
     safe_fingerprint = escape(fingerprint or "Certificado no disponible")
     download_action = (
-        f'<a class="primary-button" href="{safe_download_url}" download>Descargar certificado CA</a>'
+        f'<a class="primary-button" href="{safe_download_url}" download>'
+        '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" '
+        'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Descargar certificado CA</a>'
         if fingerprint
         else '<span class="primary-button disabled">Certificado no disponible</span>'
     )
@@ -26,144 +29,143 @@ def render_certificate_portal(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#071521">
+  <meta name="theme-color" content="#f5f8fc">
   <title>Instalar certificado | Moviu</title>
   <style>
     :root {{
-      color-scheme: dark;
-      --ink: #f4f8fb;
-      --muted: #9db0bf;
-      --line: rgba(157, 176, 191, .18);
-      --surface: rgba(13, 37, 52, .86);
-      --cyan: #2dd4bf;
-      --navy: #071521;
+      color-scheme: light;
+      --ink: #101c34;
+      --body: #495b75;
+      --blue: #0965f5;
+      --link: #055ad6;
+      --line: #dfe7f1;
+      --tint: #f5f8fc;
     }}
     * {{ box-sizing: border-box; }}
     body {{
       margin: 0;
-      min-height: 100vh;
-      color: var(--ink);
-      background:
-        radial-gradient(circle at 88% 8%, rgba(45, 212, 191, .18), transparent 28rem),
-        radial-gradient(circle at 4% 70%, rgba(59, 130, 246, .14), transparent 30rem),
-        var(--navy);
-      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--body);
+      background: var(--tint);
+      font: 1rem/1.5 system-ui, "Segoe UI", sans-serif;
+      overflow-wrap: anywhere;
     }}
-    body::before {{
-      content: "";
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      opacity: .16;
-      background-image: linear-gradient(rgba(255,255,255,.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.08) 1px, transparent 1px);
-      background-size: 42px 42px;
-      mask-image: linear-gradient(to bottom, black, transparent 72%);
+    h1, h2, p, ol {{ margin: 0; }}
+    h1, h2, strong {{ color: var(--ink); }}
+    h1 {{ font-size: clamp(1.65rem, 4vw, 2rem); line-height: 1.2; letter-spacing: -.04em; }}
+    h2 {{ font-size: 1.28rem; letter-spacing: -.025em; }}
+    code {{ font: .84rem/1.55 ui-monospace, "SFMono-Regular", Consolas, monospace; color: var(--ink); }}
+    .wrap {{ width: min(56rem, 100% - 32px); margin-inline: auto; }}
+    header {{ background: white; border-bottom: 1px solid var(--line); }}
+    .row {{ display: flex; align-items: center; justify-content: space-between; gap: 16px; }}
+    header .row {{ min-height: 68px; padding-block: 12px; }}
+    .brand {{
+      flex: none; display: flex; align-items: center; gap: 7px;
+      color: var(--ink); font-size: 1.75rem; line-height: 1; font-weight: 800; letter-spacing: -.06em;
     }}
-    .shell {{ width: min(1080px, calc(100% - 32px)); margin: 0 auto; padding: 28px 0 56px; position: relative; }}
-    nav {{ display: flex; align-items: center; justify-content: space-between; margin-bottom: 52px; }}
-    .brand {{ display: flex; align-items: center; gap: 11px; font-size: 1.05rem; font-weight: 750; letter-spacing: -.02em; }}
-    .brand-mark {{
-      display: grid; place-items: center; width: 37px; height: 37px; border-radius: 12px;
-      color: #05231f; background: linear-gradient(145deg, #5eead4, #22c55e); font-weight: 900;
-      box-shadow: 0 10px 30px rgba(45, 212, 191, .25);
-    }}
-    .secure {{ color: #9ce8d9; border: 1px solid rgba(45,212,191,.3); background: rgba(45,212,191,.09); padding: 7px 11px; border-radius: 999px; font-size: .78rem; }}
-    .hero {{ display: grid; grid-template-columns: 1.25fr .75fr; gap: 34px; align-items: center; margin-bottom: 42px; }}
-    .eyebrow {{ color: #62e7d2; text-transform: uppercase; letter-spacing: .16em; font-weight: 800; font-size: .72rem; }}
-    h1 {{ margin: 13px 0 18px; max-width: 760px; font-size: clamp(2.5rem, 7vw, 5.7rem); line-height: .94; letter-spacing: -.065em; }}
-    .lead {{ max-width: 650px; color: var(--muted); font-size: clamp(1rem, 2vw, 1.16rem); line-height: 1.65; }}
+    .brand svg {{ color: var(--blue); }}
+    .server {{ font-size: .875rem; text-align: right; }}
+    .server code {{ margin-left: 8px; }}
+    main {{ padding-block: clamp(16px, 4vw, 36px); }}
+    section {{ padding: clamp(18px, 4vw, 30px); border: 1px solid var(--line); border-radius: 16px; background: white; }}
+    .lead {{ margin-top: 6px; font-size: .94rem; }}
     .primary-button {{
-      display: inline-flex; justify-content: center; align-items: center; margin-top: 22px; min-height: 50px;
-      padding: 0 20px; border-radius: 13px; color: #041b18; background: linear-gradient(135deg, #5eead4, #34d399);
-      text-decoration: none; font-weight: 850; box-shadow: 0 14px 38px rgba(45,212,191,.23); transition: transform .18s ease;
+      flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+      min-height: 46px; padding: 9px 18px; border-radius: 10px; color: white; background: var(--blue);
+      font-weight: 650; font-size: .94rem; text-decoration: none; text-align: center;
     }}
-    .primary-button:hover {{ transform: translateY(-2px); }}
-    .primary-button.disabled {{ opacity: .45; pointer-events: none; }}
-    .cert-card {{ padding: 24px; border: 1px solid var(--line); border-radius: 22px; background: linear-gradient(145deg, rgba(21,57,73,.86), rgba(8,29,43,.9)); box-shadow: 0 25px 70px rgba(0,0,0,.24); }}
-    .cert-icon {{ width: 52px; height: 62px; border-radius: 9px; border: 2px solid #5eead4; position: relative; margin-bottom: 26px; }}
-    .cert-icon::after {{ content: "CA"; position: absolute; right: -13px; bottom: -11px; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #5eead4; color: #06231f; font-weight: 900; font-size: .72rem; }}
-    .meta-label {{ margin: 0 0 5px; color: var(--muted); font-size: .73rem; text-transform: uppercase; letter-spacing: .1em; }}
-    .meta-value {{ margin: 0 0 18px; overflow-wrap: anywhere; font: 600 .88rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }}
-    .guide {{ padding: 28px; border: 1px solid var(--line); border-radius: 24px; background: var(--surface); backdrop-filter: blur(14px); }}
-    .guide h2 {{ margin: 0 0 8px; font-size: clamp(1.5rem, 4vw, 2.15rem); letter-spacing: -.035em; }}
-    .guide-intro {{ margin: 0 0 24px; color: var(--muted); }}
+    a.primary-button:hover {{ background: #0054dc; }}
+    .primary-button.disabled {{ color: var(--body); background: var(--line); }}
+    .fingerprint {{ margin-top: 22px; padding: 14px 16px; border-radius: 10px; background: var(--tint); font-size: .875rem; }}
+    .fingerprint strong {{ margin-right: 8px; }}
+    .fingerprint code {{ display: block; margin-top: 6px; user-select: all; }}
+    .certificate:has(.disabled) .fingerprint {{ display: none; }}
+    .guide {{ margin-top: 18px; }}
     .tab-input {{ position: absolute; width: 1px; height: 1px; opacity: 0; }}
-    .tabs {{ display: flex; gap: 8px; padding: 5px; border-radius: 14px; background: rgba(2, 14, 23, .52); overflow-x: auto; }}
-    .tabs label {{ flex: 1; min-width: 100px; padding: 10px 14px; border-radius: 10px; color: var(--muted); text-align: center; cursor: pointer; font-weight: 750; }}
-    #windows:checked ~ .tabs label[for="windows"], #android:checked ~ .tabs label[for="android"], #linux:checked ~ .tabs label[for="linux"] {{ color: white; background: #173d56; box-shadow: inset 0 0 0 1px rgba(94,234,212,.2); }}
-    #windows:focus-visible ~ .tabs label[for="windows"], #android:focus-visible ~ .tabs label[for="android"], #linux:focus-visible ~ .tabs label[for="linux"] {{ outline: 3px solid #5eead4; outline-offset: 2px; }}
-    .panel {{ display: none; padding-top: 20px; }}
-    #windows:checked ~ .panels .windows, #android:checked ~ .panels .android, #linux:checked ~ .panels .linux {{ display: block; }}
-    ol {{ margin: 0; padding: 0; list-style: none; counter-reset: steps; display: grid; gap: 10px; }}
+    .tabs {{
+      display: flex; gap: 4px; padding: 4px; border-radius: 11px; background: var(--tint);
+      margin: 14px 0 22px;
+    }}
+    .tabs label {{
+      display: grid; place-items: center; flex: 1; min-height: 40px; cursor: pointer;
+      border-radius: 8px; font-weight: 650; font-size: .94rem;
+    }}
+    .tabs label:hover {{ color: var(--link); }}
+    #windows:checked ~ .tabs label[for="windows"],
+    #android:checked ~ .tabs label[for="android"],
+    #linux:checked ~ .tabs label[for="linux"] {{
+      color: var(--link); background: white; box-shadow: 0 1px 4px #2237551a, inset 0 0 0 1px var(--line);
+    }}
+    a:focus-visible,
+    #windows:focus-visible ~ .tabs label[for="windows"],
+    #android:focus-visible ~ .tabs label[for="android"],
+    #linux:focus-visible ~ .tabs label[for="linux"] {{ outline: 3px solid var(--blue); outline-offset: 2px; }}
+    .panel {{ display: none; }}
+    #windows:checked ~ .panels .windows,
+    #android:checked ~ .panels .android,
+    #linux:checked ~ .panels .linux {{ display: block; }}
+    ol {{ display: grid; gap: 16px; padding: 0; counter-reset: steps; list-style: none; }}
     li {{
-      counter-increment: steps;
-      display: grid;
-      grid-template-columns: 38px minmax(0, 1fr);
-      gap: 14px;
-      align-items: start;
-      padding: 15px 16px;
-      color: #d9e5ec;
-      background: rgba(5, 24, 36, .42);
-      border: 1px solid rgba(157, 176, 191, .12);
-      border-radius: 14px;
-      line-height: 1.55;
+      display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 14px;
+      counter-increment: steps; font-size: .95rem;
     }}
     li::before {{
-      content: counter(steps);
-      display: grid;
-      place-items: center;
-      width: 34px;
-      height: 34px;
-      border-radius: 11px;
-      color: #7cebd8;
-      background: rgba(45,212,191,.1);
-      border: 1px solid rgba(45,212,191,.24);
-      font-weight: 850;
+      content: counter(steps); display: grid; place-items: center; width: 28px; height: 28px;
+      color: var(--link); background: #eaf2ff; border-radius: 50%; font-weight: 700; font-size: .875rem;
     }}
-    .step-content {{ min-width: 0; padding-top: 4px; }}
-    .step-content strong {{ color: #f5fbff; font-weight: 800; }}
-    .follow-up {{ display: block; margin-top: 10px; }}
-    code {{ color: #a7f3d0; background: #06131e; border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; }}
-    code.command {{ display: block; max-width: 100%; margin-top: 9px; padding: 10px 12px; overflow-x: auto; white-space: nowrap; line-height: 1.45; }}
-    .note {{ margin-top: 20px; padding: 14px 16px; border-left: 3px solid #fbbf24; border-radius: 8px; color: #d9e5ec; background: rgba(251,191,36,.08); line-height: 1.55; }}
-    footer {{ margin-top: 25px; color: #7890a1; font-size: .78rem; text-align: center; }}
-    @media (max-width: 760px) {{
-      .shell {{ width: min(100% - 22px, 1080px); padding-top: 16px; }}
-      nav {{ margin-bottom: 34px; }}
-      .hero {{ grid-template-columns: 1fr; gap: 24px; }}
-      h1 {{ font-size: clamp(2.6rem, 15vw, 4.4rem); }}
-      .cert-card, .guide {{ padding: 20px; border-radius: 19px; }}
-      .primary-button {{ width: 100%; }}
-      .secure {{ display: none; }}
-      li {{ grid-template-columns: 34px minmax(0, 1fr); gap: 11px; padding: 13px 12px; }}
-      li::before {{ width: 32px; height: 32px; }}
+    .step-content {{ padding-top: 2px; }}
+    .follow-up {{ display: block; margin-top: 12px; }}
+    .command {{ display: block; margin-top: 7px; padding: 10px 14px; background: var(--tint); border-radius: 8px; }}
+    .note {{ margin-top: 20px; padding: 12px 16px; border-radius: 10px; color: #764309; background: #fff6e3; font-size: .9rem; }}
+    footer {{ margin-top: 20px; font-size: .825rem; text-align: center; }}
+    @media (max-width: 57rem) {{
+      .fingerprint code {{ max-width: 48.25ch; }}
+    }}
+    @media (max-width: 49rem) {{
+      .certificate .row {{ align-items: stretch; flex-direction: column; }}
+    }}
+    @media (max-width: 32rem) {{
+      .wrap {{ width: calc(100% - 24px); }}
+      header .row {{ min-height: 60px; gap: 8px; }}
+      .brand {{ font-size: 1.45rem; gap: 4px; }}
+      .server {{ font-size: .75rem; }}
+      .server code {{ display: block; font-size: .75rem; margin-left: 0; }}
+      .fingerprint {{ padding: 12px; margin-top: 16px; }}
+      .fingerprint strong {{ display: block; }}
+      .fingerprint code {{ max-width: 24.25ch; }}
+      .tabs {{ gap: 2px; }}
+      .tabs label {{ font-size: .84rem; }}
+      li {{ gap: 10px; }}
     }}
   </style>
 </head>
 <body>
-  <main class="shell">
-    <nav>
-      <div class="brand"><span class="brand-mark">M</span> Moviu Print Server</div>
-      <span class="secure">Certificado público local</span>
-    </nav>
-    <section class="hero">
-      <div>
-        <div class="eyebrow">Configura HTTPS una sola vez</div>
-        <h1>Conecta este dispositivo a Moviu.</h1>
-        <p class="lead">Instala la autoridad certificadora local para que tu navegador y tus aplicaciones confíen en la conexión segura con este servidor de impresión.</p>
+  <header>
+    <div class="wrap row">
+      <div class="brand" aria-label="Moviu Print Server">
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 13h12v8H6zM17 10.5h1"/>
+        </svg>
+        moviu
+      </div>
+      <p class="server">Servidor <code>{safe_server_url}</code></p>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="certificate">
+      <div class="row">
+        <div>
+          <h1>Certificado local</h1>
+          <p class="lead">Instálalo para conectar este dispositivo a Moviu por HTTPS.</p>
+        </div>
         {download_action}
       </div>
-      <aside class="cert-card">
-        <div class="cert-icon" aria-hidden="true"></div>
-        <p class="meta-label">Servidor</p>
-        <p class="meta-value">{safe_server_url}</p>
-        <p class="meta-label">Huella SHA-256</p>
-        <p class="meta-value">{safe_fingerprint}</p>
-      </aside>
+      <div class="fingerprint">
+        <strong>Huella SHA-256</strong> Comprueba que coincida con la que muestra Moviu.
+        <code>{safe_fingerprint}</code>
+      </div>
     </section>
     <section class="guide">
       <h2>Cómo instalarlo</h2>
-      <p class="guide-intro">Selecciona tu sistema y sigue los pasos. Reinicia el navegador al terminar.</p>
       <input class="tab-input" type="radio" name="platform" id="windows" aria-controls="windows-panel" checked>
       <input class="tab-input" type="radio" name="platform" id="android" aria-controls="android-panel">
       <input class="tab-input" type="radio" name="platform" id="linux" aria-controls="linux-panel">

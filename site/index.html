@@ -3,349 +3,199 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#07111f">
-  <meta name="description" content="Moviu Print Server conecta aplicaciones web con impresoras locales y de red mediante una API HTTPS simple.">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Moviu Print Server conecta tu aplicación web con impresoras USB y de red mediante una API HTTPS local. Código abierto para Windows y Linux.">
   <meta property="og:title" content="Moviu Print Server">
-  <meta property="og:description" content="Impresión local para aplicaciones web, sin convertir la configuración en otro proyecto.">
+  <meta property="og:description" content="Imprimí tickets, etiquetas y documentos desde tu aplicación web.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://dancolgh.github.io/moviu/">
   <title>Moviu Print Server | Impresión local para aplicaciones web</title>
   <link rel="icon" href="assets/moviu-mark.png" type="image/png">
+  <link rel="preload" href="assets/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js" async data-lucide-library></script>
+  <script src="assets/lucide.min.js" async data-lucide-library></script>
   <script src="download-modal-core.js" defer></script>
   <script src="script.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Ir al contenido</a>
-
   <header class="site-header" data-header>
-    <div class="header-inner">
+    <div class="wrap header-inner">
       <a class="brand" href="#inicio" aria-label="Moviu Print Server, inicio">
-        <img class="brand-mark" src="assets/moviu-mark.png" alt="">
-        <span>moviu</span>
-        <small>Print Server</small>
+        <img src="assets/moviu-mark.png" width="42" height="42" alt="">
+        moviu
       </a>
-
-      <button class="menu-button" type="button" aria-expanded="false" aria-controls="site-nav" data-menu-button>
+      <button class="menu-button" type="button" aria-label="Menú" aria-expanded="false" aria-controls="site-nav" data-menu-button>
         <span class="icon-fallback" aria-hidden="true">Menú</span>
         <i data-lucide="menu" aria-hidden="true"></i>
-        <span class="sr-only">Abrir menú</span>
       </button>
-
-      <nav class="site-nav" id="site-nav" aria-label="Navegación principal" data-menu>
-        <a href="#producto">Producto</a>
+      <nav id="site-nav" aria-label="Navegación principal" data-menu>
+        <a href="#producto">Cómo funciona</a>
         <a href="#formatos">Formatos</a>
-        <a href="#historia">Historia</a>
+        <a href="#integraciones">Integraciones</a>
         <a href="#desarrolladores">API</a>
-        <a href="https://github.com/dancoLgh/moviu" target="_blank" rel="noreferrer">GitHub</a>
-        <a class="nav-cta" href="#descargas">Descargar</a>
+        <a class="github" href="https://github.com/dancoLgh/moviu" target="_blank" rel="noreferrer"><i data-lucide="github" aria-hidden="true"></i> GitHub</a>
       </nav>
+      <a class="button nav-cta" href="#descargas"><i data-lucide="download" aria-hidden="true"></i> Descargar</a>
     </div>
   </header>
 
   <main id="main">
     <section class="hero" id="inicio">
-      <div class="hero-glow hero-glow-one"></div>
-      <div class="hero-glow hero-glow-two"></div>
-      <div class="hero-grid">
-        <div class="hero-copy reveal">
-          <a class="eyebrow" href="#historia">
-            <span class="eyebrow-dot"></span>
-            100% construido con vibe coding
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <a class="version" href="https://github.com/dancoLgh/moviu/releases/latest">
+            <span class="status-light"></span> Moviu Print Server <strong>v1.8.0</strong>
+            <i data-lucide="chevron-right" aria-hidden="true"></i>
           </a>
-          <h1>Tu web imprime <span>local.</span></h1>
-          <p class="hero-lead">Conectá tu aplicación con impresoras locales mediante una API HTTPS. Instalá, configurá y empezá a imprimir.</p>
+          <h1>Tu web <span>imprime <em>local.</em></span></h1>
+          <p>Conectá tu aplicación a impresoras USB o de red con una API HTTPS local.</p>
           <div class="hero-actions">
-            <a class="button button-primary" href="#descargas">
-              Descargar Moviu
-              <i data-lucide="download" aria-hidden="true"></i>
-            </a>
-            <a class="button button-secondary" href="https://github.com/dancoLgh/moviu/blob/main/docs/API_INTEGRACION.md"><i data-lucide="book-open" aria-hidden="true"></i> Ver documentación</a>
+            <a class="button primary" href="#descargas"><i data-lucide="download" aria-hidden="true"></i> Descargar Moviu</a>
+            <a class="button" href="https://github.com/dancoLgh/moviu/blob/main/docs/API_INTEGRACION.md"><i data-lucide="book-open" aria-hidden="true"></i> Documentación</a>
           </div>
-          <div class="hero-proof" aria-label="Características principales">
-            <span><i data-lucide="badge-check" aria-hidden="true"></i> Código abierto</span>
+          <div class="hero-meta">
             <span><i data-lucide="monitor" aria-hidden="true"></i> Windows y Linux</span>
-            <span><i data-lucide="shield-check" aria-hidden="true"></i> API local segura</span>
+            <span><i data-lucide="code-xml" aria-hidden="true"></i> Código abierto</span>
           </div>
         </div>
 
-        <div class="product-stage reveal" aria-label="Vista conceptual de Moviu Print Server">
-          <div class="stage-orbit orbit-one"></div>
-          <div class="stage-orbit orbit-two"></div>
-          <div class="app-window">
-            <div class="window-bar">
-              <div class="window-brand">
-                <img src="assets/moviu-mark.png" alt="">
-                <span>moviu</span>
-              </div>
-              <div class="window-controls"><i></i><i></i><i></i></div>
-            </div>
-            <div class="window-layout">
-              <aside class="mock-sidebar">
-                <span class="mock-label">NAVEGACIÓN</span>
-                <div class="mock-nav active"><i data-lucide="house" aria-hidden="true"></i> Inicio</div>
-                <div class="mock-nav"><i data-lucide="printer" aria-hidden="true"></i> Impresoras</div>
-                <div class="mock-nav"><i data-lucide="globe-2" aria-hidden="true"></i> Conexión</div>
-                <div class="mock-nav"><i data-lucide="activity" aria-hidden="true"></i> Actividad</div>
-                <div class="mock-nav"><i data-lucide="settings-2" aria-hidden="true"></i> Configuración</div>
-              </aside>
-              <div class="mock-main">
-                <div class="mock-topbar">
-                  <strong>Inicio</strong>
-                  <span>Panel avanzado</span>
-                </div>
-                <div class="mock-content">
-                  <div class="server-card">
-                    <div>
-                      <span class="mock-label">ESTADO DEL SERVICIO</span>
-                      <h3>Todo listo para imprimir</h3>
-                      <p>Moviu está conectado en https://192.168.1.24:9000</p>
-                    </div>
-                    <span class="online-badge"><i></i> Servidor activo</span>
-                  </div>
-                  <div class="mock-cards">
-                    <div class="mock-card">
-                      <span class="mock-label">IMPRESORA</span>
-                      <strong>POS-80C</strong>
-                      <p>192.168.1.50:9100</p>
-                      <div class="mock-line"><i></i><i></i><i></i></div>
-                    </div>
-                    <div class="mock-card">
-                      <span class="mock-label">ÚLTIMO TRABAJO</span>
-                      <strong>Pedido #1042</strong>
-                      <p>HTML · 3.2 KB · enviado</p>
-                      <div class="receipt-mini">
-                        <span></span><span></span><span></span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <div class="print-visual" aria-hidden="true">
+          <div class="signal signal-in"></div>
+          <div class="signal signal-out"></div>
+          <img class="printer" src="assets/moviu-printer.webp" alt="" width="1600" height="1280" fetchpriority="high">
+          <div class="signal-label request">
+            <i data-lucide="braces"></i> POST <span>/api/print</span>
           </div>
-          <div class="floating-status status-printer">
-            <span class="floating-icon"><i data-lucide="printer" aria-hidden="true"></i></span>
-            <div><small>Impresora</small><strong>Conectada</strong></div>
-            <i></i>
-          </div>
-          <div class="floating-status status-api">
-            <span class="floating-icon"><i data-lucide="wifi" aria-hidden="true"></i></span>
-            <div><small>API HTTPS</small><strong>Lista</strong></div>
-            <i></i>
+          <div class="signal-label response">
+            <i data-lucide="circle-check"></i> Impresión enviada
           </div>
         </div>
       </div>
     </section>
 
-    <section class="statement section" id="producto">
-      <div class="section-inner statement-grid">
-        <div class="section-heading reveal">
-          <span class="section-kicker">EL PROBLEMA</span>
-          <h2>Imprimir desde la web no debería ser complicado.</h2>
-        </div>
-        <div class="statement-copy reveal">
-          <p>Los navegadores aíslan el acceso a las impresoras por seguridad. Resolver esa distancia suele traer instaladores pesados, configuración repetitiva y certificados que terminan siendo parte del problema.</p>
-          <p>Moviu concentra ese trabajo en un servicio local pequeño y visible. Configurás una vez, consumís una API clara y seguís construyendo tu aplicación.</p>
-        </div>
+    <section class="formats" id="formatos" aria-labelledby="formats-title">
+      <div class="wrap formats-inner">
+        <h2 id="formats-title">Formatos compatibles</h2>
+        <ul>
+          <li><i data-lucide="file-code" aria-hidden="true"></i> HTML</li>
+          <li><i data-lucide="image" aria-hidden="true"></i> Imágenes</li>
+          <li><i data-lucide="file-text" aria-hidden="true"></i> PDF</li>
+          <li><i data-lucide="receipt-text" aria-hidden="true"></i> ESC/POS</li>
+          <li><i data-lucide="barcode" aria-hidden="true"></i> ZPL</li>
+        </ul>
       </div>
     </section>
 
-    <section class="steps section">
-      <div class="section-inner">
-        <div class="section-heading centered reveal">
-          <span class="section-kicker">DE CERO A IMPRIMIR</span>
-          <h2>Tres pasos. Ningún ritual.</h2>
-          <p>Una puesta en marcha pensada para equipos que quieren resolver el problema y seguir adelante.</p>
-        </div>
-        <div class="step-grid">
-          <article class="step-card reveal">
-            <span class="step-number">01</span>
-            <div class="step-icon"><i data-lucide="download" aria-hidden="true"></i></div>
-            <h3>Instalá</h3>
-            <p>Descargá un único ejecutable para Windows o Linux. Sin servicios externos ni cuentas obligatorias.</p>
-          </article>
-          <article class="step-card reveal">
-            <span class="step-number">02</span>
-            <div class="step-icon"><i data-lucide="cable" aria-hidden="true"></i></div>
-            <h3>Conectá</h3>
-            <p>Elegí la impresora, generá el certificado y configurá el acceso con API key o sin clave, desde este equipo o la red local.</p>
-          </article>
-          <article class="step-card reveal">
-            <span class="step-number">03</span>
-            <div class="step-icon"><i data-lucide="printer" aria-hidden="true"></i></div>
-            <h3>Imprimí</h3>
-            <p>Enviá un JSON desde cualquier stack. Moviu renderiza y enruta el trabajo por vos.</p>
-          </article>
-        </div>
+    <section class="wrap section split" id="producto">
+      <div class="reveal">
+        <h2>Cómo funciona</h2>
+        <ol class="steps">
+          <li>
+            <h3>Instalá Moviu</h3>
+            <p>Abrí el ejecutable en el equipo que va a imprimir.</p>
+          </li>
+          <li>
+            <h3>Elegí la impresora</h3>
+            <p>Usá una plantilla para USB en Windows o ingresá la IP de tu impresora de red.</p>
+          </li>
+          <li>
+            <h3>Enviá el primer trabajo</h3>
+            <p>Iniciá el servidor, instalá el certificado y enviá un ticket, un documento o una etiqueta desde tu web.</p>
+          </li>
+        </ol>
+        <a class="text-link" href="https://github.com/dancoLgh/moviu/blob/main/docs/INSTALLATION.md">Guía de instalación <i data-lucide="arrow-right" aria-hidden="true"></i></a>
+      </div>
+      <div class="app-preview reveal">
+        <a href="assets/moviu-desktop.webp" aria-label="Ampliar captura de Moviu Print Server">
+          <img src="assets/moviu-desktop.webp" loading="lazy" width="1120" height="740" alt="Panel de Moviu con el estado del servidor, la conexión y la actividad reciente">
+          <i data-lucide="expand" aria-hidden="true"></i>
+        </a>
       </div>
     </section>
 
-    <section class="formats section" id="formatos">
-      <div class="section-inner formats-layout">
-        <div class="formats-copy reveal">
-          <span class="section-kicker">UN SOLO PUENTE</span>
-          <h2>Del navegador al papel, en el formato correcto.</h2>
-          <p>Moviu cubre tickets, documentos, comandos directos y etiquetas sin obligar a tu aplicación a conocer los detalles de cada impresora.</p>
-          <a class="text-link" href="https://github.com/dancoLgh/moviu/blob/main/docs/API_INTEGRACION.md">Explorar todos los payloads <i data-lucide="arrow-right" aria-hidden="true"></i></a>
-        </div>
-        <div class="format-grid reveal">
-          <article class="format-card feature-format">
-            <span class="format-tag">WEB</span>
-            <div class="format-symbol"><i data-lucide="code-2" aria-hidden="true"></i></div>
-            <h3>HTML e imágenes</h3>
-            <p>Renderizado optimizado y segmentado para impresoras térmicas.</p>
-          </article>
-          <article class="format-card">
-            <span class="format-tag">DOC</span>
-            <div class="format-symbol"><i data-lucide="file-text" aria-hidden="true"></i></div>
-            <h3>PDF</h3>
-            <p>Impresoras locales o de red, hojas estándar o personalizadas.</p>
-          </article>
-          <article class="format-card">
-            <span class="format-tag">RAW</span>
-            <div class="format-symbol"><i data-lucide="binary" aria-hidden="true"></i></div>
-            <h3>ESC/POS</h3>
-            <p>Bytes, texto con escapes y trabajos híbridos.</p>
-          </article>
-          <article class="format-card">
-            <span class="format-tag">LABEL</span>
-            <div class="format-symbol"><i data-lucide="tags" aria-hidden="true"></i></div>
-            <h3>Etiquetas</h3>
-            <p>Comandos ZPL directos para impresoras Zebra.</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="story section" id="historia">
-      <div class="story-noise"></div>
-      <div class="section-inner story-grid">
-        <div class="story-mark reveal" aria-hidden="true">
-          <div class="story-ring ring-one"></div>
-          <div class="story-ring ring-two"></div>
-          <div class="vibe-core">
-            <span>100%</span>
-            <strong>VIBE<br>CODING</strong>
-          </div>
-        </div>
-        <div class="story-copy reveal">
-          <span class="section-kicker">NUESTRA HISTORIA</span>
-          <h2>Una necesidad real, convertida en producto con IA.</h2>
-          <p class="story-lead">Moviu fue creado completamente mediante vibe coding: criterio humano para definir el problema, inteligencia artificial para acelerar la construcción y validación práctica para decidir qué funciona.</p>
-          <p>Nació buscando una experiencia más directa que alternativas como QZ Tray o JSPrintManager para proyectos que no necesitan todo su ecosistema. El objetivo no fue copiar una herramienta existente, sino reducir la distancia entre una aplicación web y una impresora.</p>
-          <article class="story-odoo">
-            <div class="story-odoo-icon"><i data-lucide="boxes" aria-hidden="true"></i></div>
-            <div class="story-odoo-content">
-              <span class="story-odoo-kicker">ODOO · POS · BACK OFFICE</span>
-              <h3>Impresión directa, sin depender de Odoo IoT.</h3>
-              <p>Moviu nació también para resolver la impresión desde Odoo. Por eso desarrollamos addons que conectan el Punto de Venta y el back office con Moviu para imprimir directamente en equipos locales o de red.</p>
-              <div class="story-odoo-contact">
-                <a href="mailto:daniel@dawnpy.com"><i data-lucide="mail" aria-hidden="true"></i><span><b>Consultar por los addons</b><small>daniel@dawnpy.com</small></span><i data-lucide="arrow-right" aria-hidden="true"></i></a>
-              </div>
+    <section class="integrations" id="integraciones">
+      <div class="wrap section reveal">
+        <h2>Integraciones</h2>
+        <div class="integration-grid">
+          <article>
+            <i data-lucide="boxes" aria-hidden="true"></i>
+            <h3>Odoo</h3>
+            <p>Ofrecemos addons que conectan el Punto de Venta y el back office con Moviu para imprimir directamente, sin depender de Odoo IoT.</p>
+            <div class="story-odoo-contact">
+              <a class="text-link" href="mailto:daniel@dawnpy.com"><i data-lucide="mail" aria-hidden="true"></i> Consultar por los addons <span class="sr-only">daniel@dawnpy.com</span></a>
             </div>
           </article>
-          <div class="story-values">
-            <span><i>01</i> Problema concreto</span>
-            <span><i>02</i> Iteración abierta</span>
-            <span><i>03</i> Uso práctico</span>
-          </div>
+          <article>
+            <i data-lucide="store" aria-hidden="true"></i>
+            <h3>ChePos</h3>
+            <p>Elegí la impresora de tu caja. La plantilla de ChePos configura el acceso solo desde ese equipo, sin API key.</p>
+            <a class="text-link" href="https://github.com/dancoLgh/moviu/blob/main/docs/CONFIGURATION_TEMPLATES.md">Ver plantillas <i data-lucide="arrow-right" aria-hidden="true"></i></a>
+          </article>
+          <article>
+            <i data-lucide="panels-top-left" aria-hidden="true"></i>
+            <h3>Tu aplicación web</h3>
+            <p>Enviá trabajos en JSON desde tu sistema de ventas, facturación o logística. Probá en modo simulación sin gastar papel.</p>
+            <a class="text-link" href="#desarrolladores">Ver ejemplo de API <i data-lucide="arrow-down" aria-hidden="true"></i></a>
+          </article>
         </div>
       </div>
     </section>
 
-    <section class="developer section" id="desarrolladores">
-      <div class="section-inner developer-grid">
-        <div class="developer-copy reveal">
-          <span class="section-kicker">PARA DESARROLLADORES</span>
-          <h2>Una API que se explica sola.</h2>
-          <p>Un endpoint principal y payloads JSON. Elegí API key o impresión sin clave, tanto desde este equipo como desde la red local.</p>
-          <ul class="check-list">
-            <li><i data-lucide="circle-check" aria-hidden="true"></i> REST sobre HTTPS local</li>
-            <li><i data-lucide="circle-check" aria-hidden="true"></i> API key regenerable</li>
-            <li><i data-lucide="circle-check" aria-hidden="true"></i> Sin API key, solo desde este equipo</li>
-            <li><i data-lucide="circle-check" aria-hidden="true"></i> Simulación sin hardware</li>
-            <li><i data-lucide="circle-check" aria-hidden="true"></i> Descubrimiento mDNS en modo LAN</li>
-          </ul>
-          <a class="button button-secondary" href="https://github.com/dancoLgh/moviu/blob/main/docs/API_INTEGRACION.md">Referencia completa</a>
+    <section class="wrap section split" id="desarrolladores">
+      <div class="reveal">
+        <h2>API de impresión</h2>
+        <p>Para imprimir un ticket por HTTPS, reemplazá <code>TU_API_KEY</code> por la clave que aparece en Conexión.</p>
+        <details>
+          <summary>¿Puedo imprimir sin clave?</summary>
+          <p>Sí, desde este equipo o la red local. Activá la opción en Conexión y omití <code>X-API-Key</code>. Cualquier dispositivo con acceso podrá imprimir. Usá esta opción solo en redes privadas de confianza.</p>
+        </details>
+        <a class="text-link" href="https://github.com/dancoLgh/moviu/blob/main/docs/API_INTEGRACION.md">Referencia de la API <i data-lucide="arrow-right" aria-hidden="true"></i></a>
+      </div>
+      <div class="code-window reveal">
+        <div class="code-header">
+          <div aria-hidden="true"><i></i><i></i><i></i></div>
+          <span>JavaScript</span>
+          <button type="button" data-copy-code aria-label="Copiar ejemplo de código"><i data-lucide="copy" aria-hidden="true"></i> <span data-copy-label aria-live="polite">Copiar</span></button>
         </div>
-        <div class="code-window reveal">
-          <div class="code-header">
-            <div><i></i><i></i><i></i></div>
-            <span>print-job.js</span>
-            <button type="button" data-copy-code aria-label="Copiar ejemplo de código"><i data-lucide="copy" aria-hidden="true"></i> <span data-copy-label>Copiar</span></button>
-          </div>
-          <pre><code data-code><span class="code-purple">await</span> fetch(<span class="code-green">"https://127.0.0.1:9000/api/print"</span>, {
-  method: <span class="code-green">"POST"</span>,
+        <pre tabindex="0" aria-label="Ejemplo en JavaScript"><code data-code><b>const</b> url = <span>"https://127.0.0.1:9000/api/print"</span>;
+<b>await</b> fetch(url, {
+  method: <span>"POST"</span>,
   headers: {
-    <span class="code-green">"X-API-Key"</span>: apiKey,
-    <span class="code-green">"Content-Type"</span>: <span class="code-green">"application/json"</span>
+    <span>"X-API-Key"</span>: <span>"TU_API_KEY"</span>,
+    <span>"Content-Type"</span>: <span>"application/json"</span>
   },
   body: JSON.stringify({
-    mode: <span class="code-green">"html"</span>,
-    content: <span class="code-green">"&lt;h1&gt;Pedido #1042&lt;/h1&gt;"</span>,
-    printer: {
-      host: <span class="code-green">"192.168.1.50"</span>,
-      port: <span class="code-blue">9100</span>
-    }
+    mode: <span>"html"</span>,
+    content: <span>"&lt;h1&gt;Pedido #1042&lt;/h1&gt;"</span>
   })
 });</code></pre>
-          <div class="code-response"><i></i><span>200 OK</span><code>{ "status": "sent", "bytes": 3284 }</code></div>
-        </div>
       </div>
     </section>
 
-    <section class="security section">
-      <div class="section-inner security-card reveal">
-        <div class="security-icon"><i data-lucide="shield-check" aria-hidden="true"></i></div>
-        <div>
-          <span class="section-kicker">LOCAL Y BAJO TU CONTROL</span>
-          <h2>La seguridad no desaparece. Se vuelve manejable.</h2>
-          <p>Moviu genera una CA local y permite exportar el certificado desde la interfaz. Podés usar la API con o sin clave, tanto en este equipo como en la red local. El modo sin clave se recomienda solo en redes privadas, controladas y seguras.</p>
-        </div>
-        <div class="security-points">
-          <span><i data-lucide="lock-keyhole" aria-hidden="true"></i> HTTPS local</span>
-          <span><i data-lucide="key-round" aria-hidden="true"></i> API key</span>
-          <span><i data-lucide="cloud-off" aria-hidden="true"></i> Sin nube obligatoria</span>
-        </div>
-      </div>
-    </section>
-
-    <section class="downloads section" id="descargas">
-      <div class="section-inner">
-        <div class="section-heading centered reveal">
-          <span class="section-kicker">EMPEZÁ AHORA</span>
-          <h2>Elegí tu plataforma.</h2>
-          <p>Binarios compilados desde el código del release publicado.</p>
-        </div>
+    <section class="downloads" id="descargas">
+      <div class="wrap section reveal">
+        <h2>Descargá Moviu</h2>
+        <p>Versión actual <strong>v1.8.0</strong> · <a href="https://github.com/dancoLgh/moviu/releases">Ver todas las versiones</a></p>
         <div class="download-grid">
-          <article class="download-card primary-download reveal">
-            <span class="platform-icon" aria-hidden="true"><i data-lucide="monitor-down"></i></span>
+          <article>
+            <i data-lucide="monitor" aria-hidden="true"></i>
             <div>
-              <span class="recommended">RECOMENDADO</span>
               <h3>Windows</h3>
-              <p>x86-64 · Aplicación de escritorio</p>
+              <p>x86-64 · Red y USB</p>
             </div>
-            <a class="button button-primary" data-download data-platform="Windows" href="https://github.com/dancoLgh/moviu/releases/latest/download/MoviuPrintServer-Windows-x86_64.exe">Descargar .exe <i data-lucide="download" aria-hidden="true"></i></a>
+            <a class="button primary" data-download data-platform="Windows" href="https://github.com/dancoLgh/moviu/releases/latest/download/MoviuPrintServer-Windows-x86_64.exe"><i data-lucide="download" aria-hidden="true"></i> Descargar .exe</a>
           </article>
-          <article class="download-card reveal">
-            <span class="platform-icon" aria-hidden="true"><i data-lucide="terminal"></i></span>
+          <article>
+            <i data-lucide="terminal" aria-hidden="true"></i>
             <div>
               <h3>Linux</h3>
-              <p>x86-64 · Binario ejecutable</p>
+              <p>x86-64 · Red</p>
             </div>
-            <a class="button button-secondary" data-download data-platform="Linux" href="https://github.com/dancoLgh/moviu/releases/latest/download/MoviuPrintServer-Linux-x86_64">Descargar <i data-lucide="download" aria-hidden="true"></i></a>
-          </article>
-          <article class="download-card reveal">
-            <span class="platform-icon" aria-hidden="true"><i data-lucide="github"></i></span>
-            <div>
-              <h3>Código fuente</h3>
-              <p>Python · Licencia MIT</p>
-            </div>
-            <a class="button button-secondary" href="https://github.com/dancoLgh/moviu">Ver en GitHub <i data-lucide="external-link" aria-hidden="true"></i></a>
+            <a class="button" data-download data-platform="Linux" href="https://github.com/dancoLgh/moviu/releases/latest/download/MoviuPrintServer-Linux-x86_64"><i data-lucide="download" aria-hidden="true"></i> Descargar binario</a>
           </article>
         </div>
-        <p class="release-link reveal">Versión actual <strong>v1.7.0</strong> · <a href="https://github.com/dancoLgh/moviu/releases">Ver todos los releases</a><br>Modo fácil con actividad, plantillas Odoo/ChePos y red local con o sin API key.<br>Si usas v1.4.0 o v1.4.1, instala esta versión manualmente una sola vez.</p>
+        <small>Si usás v1.4.0 o v1.4.1, actualizá manualmente esta vez.</small>
       </div>
     </section>
   </main>
@@ -357,16 +207,15 @@
       <div class="download-dialog-mark" aria-hidden="true">
         <img src="assets/moviu-mark.png" alt="">
       </div>
-      <span class="download-dialog-kicker">DESCARGA PREPARADA</span>
-      <h2 id="download-dialog-title">Gracias por descargar Moviu</h2>
-      <p id="download-dialog-description" class="download-countdown-copy">
-        Moviu para <strong data-download-platform>tu plataforma</strong> comenzará a descargarse en
-        <strong><span data-download-countdown>3</span> s</strong>.
+      <h2 id="download-dialog-title">Gracias por elegir Moviu</h2>
+      <p id="download-dialog-description" class="download-countdown-copy" aria-live="polite">
+        Moviu para <strong data-download-platform>tu plataforma</strong> ·
+        <span data-download-countdown>Descarga en 3 s</span>
       </p>
       <div class="download-progress" aria-hidden="true"><span data-download-progress></span></div>
 
       <div class="download-support">
-        <p>Si Moviu te resulta útil, podés apoyar el proyecto:</p>
+        <p>Apoyá el proyecto</p>
         <div class="donation-amounts" aria-label="Elegir monto de donación">
           <button type="button" data-donation-amount="5">USD 5</button>
           <button type="button" data-donation-amount="10" class="active" aria-pressed="true">USD 10</button>
@@ -380,39 +229,27 @@
           <div id="dlocal-checkout-100" class="dlocal-checkout" data-dlocal-amount="100" data-reference-id="e6c7e9fc-fce3-4d9c-b922-2abaf84001ee" hidden></div>
           <span class="dlocal-status" data-dlocal-status>Cargando pago seguro...</span>
         </div>
-        <small>La donación es opcional y se procesa de forma segura mediante dLocal Go.</small>
+        <small>La donación es opcional y se procesa con dLocal Go.</small>
       </div>
 
-      <a class="download-direct-link" data-download-direct href="#">¿La descarga no comenzó? Descargar ahora</a>
+      <a class="download-direct-link" data-download-direct href="#">Descargar ahora</a>
     </section>
   </div>
 
-  <footer class="site-footer">
-    <div class="section-inner footer-grid">
-      <div>
-        <a class="brand footer-brand" href="#inicio">
-          <img class="brand-mark" src="assets/moviu-mark.png" alt="">
-          <span>moviu</span>
-        </a>
-        <p>Impresión local para aplicaciones web.<br>Construido 100% con vibe coding.</p>
-      </div>
-      <div class="footer-links">
-        <strong>Producto</strong>
-        <a href="#formatos">Formatos</a>
-        <a href="#descargas">Descargas</a>
-        <a href="https://github.com/dancoLgh/moviu/releases">Releases</a>
-      </div>
-      <div class="footer-links">
-        <strong>Desarrolladores</strong>
-        <a href="https://github.com/dancoLgh/moviu/blob/main/docs/API_INTEGRACION.md">API</a>
-        <a href="https://github.com/dancoLgh/moviu/blob/main/docs/INSTALLATION.md">Instalación</a>
-        <a href="mailto:daniel@dawnpy.com">Contacto Odoo</a>
-        <a href="https://github.com/dancoLgh/moviu">GitHub</a>
-      </div>
+  <footer class="wrap footer">
+    <a class="brand" href="#inicio"><img src="assets/moviu-mark.png" width="34" height="34" alt=""> moviu</a>
+    <div class="footer-links">
+      <a href="#descargas">Descargas</a>
+      <a href="https://github.com/dancoLgh/moviu/blob/main/docs/INSTALLATION.md">Instalación</a>
+      <a href="https://github.com/dancoLgh/moviu">Código fuente</a>
+      <a href="mailto:daniel@dawnpy.com">Contacto</a>
     </div>
-    <div class="section-inner footer-bottom">
-      <span>© <span data-year>2026</span> Moviu. Código abierto bajo licencia MIT.</span>
-      <span>Hecho con intención, iteración e IA.</span>
+    <div class="footer-bottom">
+      <details id="historia">
+        <summary><img src="assets/moviu-mark.png" width="18" height="18" alt=""> 100% construido con vibe coding</summary>
+        <p>Moviu nació como alternativa a QZ Tray y JSPrintManager para simplificar la impresión local. Combinamos desarrollo asistido por IA y pruebas con impresoras reales.</p>
+      </details>
+      <span>© <span data-year>2026</span> Moviu · Licencia MIT</span>
     </div>
   </footer>
 </body>

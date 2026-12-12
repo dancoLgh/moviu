@@ -1,29 +1,99 @@
-import unittest
-from pathlib import Path
+from tkinter import ttk
+from unittest.mock import patch
+
+from tests.test_simple_mode import DesktopWindowTestCase
 
 
-APP_SOURCE = (Path(__file__).resolve().parents[1] / "moviu_server" / "app.py").read_text(
-    encoding="utf-8"
-)
+def descendants(parent):
+    for widget in parent.winfo_children():
+        yield widget
+        yield from descendants(widget)
 
 
-class ConfigurationLayoutTests(unittest.TestCase):
-    def test_bridge_autostart_has_single_configuration_owner(self):
-        self.assertEqual(APP_SOURCE.count("variable=self.bridge_autostart_var"), 1)
+class ConfigurationLayoutTests(DesktopWindowTestCase):
+    def test_each_setting_is_editable_on_its_own_page_only(self):
+        app = self.make_app("advanced")
+        groups = {
+            "printers": (
+                app.printer_host_var, app.printer_port_var, app.printer_width_var,
+                app.cut_margin_lines_var, app.simulate_var, app.bridge_enabled_var,
+                app.bridge_port_var, app.bridge_printer_var, app.bridge_autostart_var,
+            ),
+            "connection": (app.host_var, app.port_var, app.allow_without_api_key_var),
+            "settings": (app.auto_start_var, app.server_autostart_var, app.github_token_var),
+        }
+        owners = {}
+        for name, page in app.pages.items():
+            for widget in descendants(page):
+                if isinstance(widget, ttk.Checkbutton):
+                    variable = widget.cget("variable")
+                elif isinstance(widget, (ttk.Entry, ttk.Spinbox, ttk.Combobox)):
+                    variable = widget.cget("textvariable")
+                else:
+                    continue
+                owners.setdefault(str(variable), []).append(name)
 
-    def test_bridge_is_first_expanded_advanced_section(self):
-        bridge = 'self._accordion(content, "bridge", "Puente USB", expanded=True)'
-        network = 'self._accordion(content, "network", "Acceso de red")'
+        for owner, variables in groups.items():
+            for variable in variables:
+                self.assertEqual(owners[str(variable)], [owner])
 
-        self.assertLess(APP_SOURCE.index(bridge), APP_SOURCE.index(network))
+    def test_navigation_shows_one_page_and_one_save_action_per_settings_page(self):
+        app = self.make_app("advanced")
+        for name, button in app.nav_buttons.items():
+            with self.subTest(name=name):
+                button.invoke()
+                app.root.update()
+                visible = [key for key, page in app.pages.items() if page.winfo_viewable()]
+                self.assertEqual(visible, [name])
+                actions = [
+                    child.cget("text") for child in descendants(app.pages[name])
+                    if isinstance(child, ttk.Button) and child.winfo_viewable()
+                ]
+                expected = int(name in {"printers", "connection", "settings"})
+                self.assertEqual(actions.count("Guardar cambios"), expected)
+                if name == "connection":
+                    self.assertEqual(actions.count("Habilitar acceso en la red local"), 1)
+                    self.assertEqual(actions.count("Abrir portal de instalación"), 1)
 
-    def test_connection_save_is_in_page_footer(self):
-        self.assertIn(
-            'text="Guarda la red antes de regenerar certificados o habilitar el firewall."',
-            APP_SOURCE,
+    def test_copy_api_url_uses_the_address_shown_on_home(self):
+        app = self.make_app("advanced")
+        app.full_url_var.set("https://192.168.1.20:9000")
+        with patch.object(app.root, "clipboard_clear"), patch.object(app.root, "clipboard_append") as append:
+            app.copy_url_btn.invoke()
+            append.assert_called_once_with(app.full_url_var.get())
+
+    def test_small_window_scrolls_to_the_focused_save_button(self):
+        app = self.make_app("advanced")
+        app.root.minsize(800, 400)
+        app.root.geometry("950x480")
+        app.nav_buttons["connection"].invoke()
+        app.root.update()
+        save = next(
+            widget for widget in descendants(app.pages["connection"])
+            if isinstance(widget, ttk.Button) and widget.cget("text") == "Guardar cambios"
         )
-        self.assertNotIn('text="Guardar red"', APP_SOURCE)
+        canvas = app.viewport.canvas
+        self.assertLess(canvas.yview()[1], 1)
+        save.event_generate("<FocusIn>")
+        app.root.update()
+        self.assertGreaterEqual(save.winfo_rooty(), canvas.winfo_rooty())
+        self.assertLessEqual(
+            save.winfo_rooty() + save.winfo_height(), canvas.winfo_rooty() + canvas.winfo_height()
+        )
+        app.nav_buttons["printers"].invoke()
+        app.root.update()
+        self.assertEqual(canvas.yview()[0], 0)
 
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_restoring_from_tray_keeps_selected_page_and_size(self):
+        app = self.make_app("advanced")
+        app.nav_buttons["connection"].invoke()
+        app.root.update()
+        previous_size = (app.root.winfo_width(), app.root.winfo_height())
+        with patch.object(app.tray, "start"), patch.object(app.tray, "stop"):
+            app._minimize_to_background()
+            app.root.update()
+            self.assertFalse(app.root.winfo_viewable())
+            app._restore_from_tray()
+            app.root.update()
+        self.assertTrue(app.pages["connection"].winfo_viewable())
+        self.assertEqual((app.root.winfo_width(), app.root.winfo_height()), previous_size)

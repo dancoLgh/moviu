@@ -59,10 +59,12 @@ menuButton?.addEventListener("click", () => {
   menuButton.setAttribute("aria-expanded", String(isOpen));
 });
 
-menu?.addEventListener("click", (event) => {
-  if (event.target.closest("a")) {
-    closeMenu();
-  }
+document.addEventListener("click", (event) => {
+  if (!menuButton?.contains(event.target)) closeMenu();
+});
+
+header?.addEventListener("focusout", (event) => {
+  if (event.relatedTarget && !header.contains(event.relatedTarget)) closeMenu();
 });
 
 window.addEventListener("scroll", updateHeader, { passive: true });
@@ -72,14 +74,20 @@ document.querySelectorAll("[data-year]").forEach((element) => {
   element.textContent = String(new Date().getFullYear());
 });
 
+let copyTimeout;
 copyButton?.addEventListener("click", async () => {
-  if (!codeBlock || !navigator.clipboard) {
-    return;
+  if (!codeBlock || !copyLabel) return;
+  try {
+    await navigator.clipboard.writeText(codeBlock.textContent.trim());
+    copyLabel.textContent = "Copiado";
+  } catch {
+    // Local previews and browsers that deny clipboard access still allow manual copying.
+    window.getSelection()?.selectAllChildren(codeBlock);
+    copyLabel.textContent = "Seleccionado";
   }
-  await navigator.clipboard.writeText(codeBlock.textContent.trim());
-  if (copyLabel) copyLabel.textContent = "Copiado";
-  window.setTimeout(() => {
-    if (copyLabel) copyLabel.textContent = "Copiar";
+  window.clearTimeout(copyTimeout);
+  copyTimeout = window.setTimeout(() => {
+    copyLabel.textContent = "Copiar";
   }, 1600);
 });
 
@@ -143,10 +151,10 @@ function openDownloadModal(link) {
   previousFocus = document.activeElement;
 
   if (downloadPlatform) downloadPlatform.textContent = link.dataset.platform || "tu plataforma";
-  if (downloadCountdown) downloadCountdown.textContent = "3";
+  if (downloadCountdown) downloadCountdown.textContent = "Descarga en 3 s";
   if (directDownload) {
     directDownload.href = link.href;
-    directDownload.textContent = "¿La descarga no comenzó? Descargar ahora";
+    directDownload.textContent = "Descargar ahora";
   }
   downloadModal.hidden = false;
   document.body.classList.add("modal-open");
@@ -163,7 +171,10 @@ function openDownloadModal(link) {
   job = downloadScheduler.schedule(link.href, {
     onTick(seconds) {
       if (activeDownloadJob !== job) return;
-      if (downloadCountdown) downloadCountdown.textContent = String(seconds);
+      if (downloadCountdown) {
+        downloadCountdown.textContent = seconds ? `Descarga en ${seconds} s` : "Descarga iniciada";
+      }
+      if (seconds === 0) downloadProgress?.classList.remove("running");
       if (seconds === 0 && directDownload) directDownload.textContent = "Descargar nuevamente";
     },
     onStart: triggerDownload,
@@ -253,8 +264,12 @@ directDownload?.addEventListener("click", (event) => {
 
 document.addEventListener("keydown", (event) => {
   if (downloadModal && !downloadModal.hidden) trapDialogFocus(event);
-  if (event.key === "Escape" && downloadModal && !downloadModal.hidden) {
+  if (event.key !== "Escape") return;
+  if (downloadModal && !downloadModal.hidden) {
     closeDownloadModal();
+  } else if (menu?.classList.contains("open")) {
+    closeMenu();
+    menuButton.focus();
   }
 });
 

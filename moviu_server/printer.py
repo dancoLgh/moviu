@@ -106,6 +106,7 @@ class PrintProcessor:
                 target_printer,
                 payload_size,
                 payload_hash,
+                extra={"activity_summary": None},
             )
         else:
             logging.info(
@@ -116,6 +117,7 @@ class PrintProcessor:
                 target_port,
                 payload_size,
                 payload_hash,
+                extra={"activity_summary": None},
             )
 
         if simulate:
@@ -464,6 +466,7 @@ class PrintProcessor:
             target_host,
             target_port,
             payload_size,
+            extra={"activity_summary": f"Impresión enviada a {target_host}:{target_port}"},
         )
 
     def _simulate_output(
@@ -533,5 +536,8 @@ class PrintProcessor:
                 logging.warning("No se pudo guardar la vista previa de imagen: %s", exc)
 
         summary = " | ".join(summary_lines)
-        logging.info("Trabajo simulado guardado en %s (%s)", payload_path, summary)
+        logging.info(
+            "Trabajo simulado guardado en %s (%s)", payload_path, summary,
+            extra={"activity_summary": f"Simulación guardada · {job.mode.upper()}"},
+        )
         return inline_preview
