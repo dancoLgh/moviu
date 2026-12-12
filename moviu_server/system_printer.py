@@ -390,26 +390,10 @@ def print_pdf_raw_to_printer(
             "message": f"PDF guardado en {job_path}",
             "printer": "none",
         }
-    assert win32print is not None
 
-    handle = win32print.OpenPrinter(printer_name)
-    try:
-        win32print.StartDocPrinter(handle, 1, ("Moviu PDF Print", "", "RAW"))
-        try:
-            win32print.StartPagePrinter(handle)
-            win32print.WritePrinter(handle, pdf_data)
-            win32print.EndPagePrinter(handle)
-        finally:
-            win32print.EndDocPrinter(handle)
-        logger.info("PDF RAW enviado a %s (%d bytes)", printer_name, len(pdf_data))
-        return {
-            "status": "sent",
-            "message": f"PDF enviado directamente a {printer_name}",
-            "printer": printer_name,
-            "bytes": len(pdf_data),
-        }
-    finally:
-        win32print.ClosePrinter(handle)
+    result = print_raw_to_system_printer(pdf_data, printer_name, document_name="Moviu PDF Print")
+    result["message"] = f"PDF enviado directamente a {printer_name}"
+    return result
 
 
 def print_raw_to_system_printer(
@@ -443,17 +427,23 @@ def print_raw_to_system_printer(
         try:
             win32print.StartPagePrinter(handle)
             total_written = 0
-            view = memoryview(payload)
             while total_written < len(payload):
-                written = int(win32print.WritePrinter(handle, bytes(view[total_written: total_written + 65536])))
-                if written <= 0:
+                chunk = payload[total_written:total_written + 65536]
+                written = int(win32print.WritePrinter(handle, chunk))
+                if not 0 < written <= len(chunk):
                     raise SystemPrinterError(
                         f"WritePrinter devolvió {written} en offset {total_written}/{len(payload)}"
                     )
                 total_written += written
             win32print.EndPagePrinter(handle)
-        finally:
             win32print.EndDocPrinter(handle)
+        except Exception:
+            # EndDocPrinter would submit the incomplete payload to the queue.
+            try:
+                win32print.AbortPrinter(handle)
+            except Exception:
+                logger.warning("No se pudo cancelar el trabajo RAW en %s", printer_name, exc_info=True)
+            raise
 
         logger.info("RAW enviado a %s (%d bytes)", printer_name, len(payload))
         return {
