@@ -6,13 +6,29 @@ from pathlib import Path
 
 
 def packaged_self_test() -> int:
-    """Import native runtime dependencies without starting the desktop UI."""
+    """Check native dependencies and bundled print resources before an update."""
 
     import ssl
 
     from moviu_server import app as _app  # noqa: F401
 
+    from moviu_server.codes import render_barcode
+    from moviu_server.documents import render_svg
+    from moviu_server.tickets import render_text, render_ticket
+
     ssl.create_default_context()
+    # Exercise dynamically loaded codecs, native modules and all three fonts.
+    # This path runs before the updater replaces a working installation.
+    render_text("Moviu", 384)
+    render_ticket({
+        "title": "Moviu",
+        "items": [{"label": "Café", "amount": "₲ 1"}],
+        "total": "₲ 1",
+        "qr": "Moviu",
+    }, 384)
+    render_barcode({"type": "ean8", "value": "7791234"}, 384)
+    render_svg('<svg viewBox="0 0 8 1"><rect width="4" height="1"/></svg>', 384)
+
     marker_path = os.environ.get("MOVIU_SELF_TEST_FILE")
     marker_token = os.environ.get("MOVIU_SELF_TEST_TOKEN")
     if marker_path and marker_token:

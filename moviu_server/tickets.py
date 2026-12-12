@@ -100,9 +100,9 @@ class _Font:
 
     def __init__(self, size: int, face: str = "NotoSans-Regular") -> None:
         # Integer advances keep columns aligned on Windows and Linux alike.
-        self.font = ImageFont.truetype(
-            ASSETS_DIR / f"{face}.ttf", size, layout_engine=ImageFont.Layout.BASIC
-        )
+        # Do not let a machine-wide font hide a missing packaged typeface.
+        path = (ASSETS_DIR / f"{face}.ttf").resolve(strict=True)
+        self.font = ImageFont.truetype(path, size, layout_engine=ImageFont.Layout.BASIC)
         self.height = sum(self.font.getmetrics())
         self._cache: dict[str, tuple[int, int, int, Image.Image | None]] = {}
 

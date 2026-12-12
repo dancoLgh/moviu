@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import base64
 import ipaddress
 import logging
 from pathlib import Path
-from typing import Optional, Any, Literal
+from typing import Literal, Optional, get_args
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,11 +14,14 @@ from pydantic import BaseModel, Field
 
 from .certificate_portal import render_certificate_portal
 from .certs import ca_certificate_path, certificate_sha256_fingerprint
+from .codes import BARCODE_TYPES
 from .config import AppConfig, VERSION
+from .documents import DocumentError, decode_pdf_data
 from .network_access import is_local_network_bind
-from .printer import PrintJob, PrintProcessor, PrinterError
+from .printer import PrintJob, PrintMode, PrintProcessor, PrinterError
 from .usb_bridge import discover_printers
 from .system_printer import (
+    pdf_paper_options,
     print_pdf_to_system_printer,
     print_pdf_raw_to_printer,
     SystemPrinterError,
@@ -86,16 +88,18 @@ def create_certificate_api(config: AppConfig) -> FastAPI:
 class PrinterSettings(BaseModel):
     host: Optional[str] = Field(None, description="Host/IP del printer (para impresoras de red)")
     port: Optional[int] = Field(None, description="Puerto TCP del printer (para impresoras de red)")
-    name: Optional[str] = Field(None, description="Nombre de impresora local (para modo pdf)")
+    name: Optional[str] = Field(None, description="Nombre de la impresora instalada en Windows")
 
 
 class PrintRequest(BaseModel):
-    mode: str = Field("html", description="html | image | pdf | raw | raw_text | zpl | hybrid")
-    content: Any = Field(..., description="Payload del trabajo (string, base64, o dict para hybrid)")
+    mode: PrintMode = Field("html", description="Formato del trabajo. Consulta GET /api/formats.")
+    content: str | dict = Field(
+        ..., description="Texto o archivo codificado. ticket, barcode e hybrid aceptan un objeto JSON."
+    )
     printer: Optional[PrinterSettings] = None
     code_page: Optional[str] = Field(
         None,
-        description="Code page a usar para raw_text (p.ej. cp437, cp850, cp858, cp1252)",
+        description="Codificación de raw_text o etiquetas. Ejemplos: cp850, cp858, cp1252, latin-1",
     )
     dpi: int = Field(
         150,
@@ -126,19 +130,19 @@ class PrintRequest(BaseModel):
     )
     raw_mode: bool = Field(
         False,
-        description="Para PDF en impresora local: enviar PDF directamente sin renderizar (requiere soporte PDF nativo)"
+        description="Enviar el PDF directamente a la impresora. Requiere soporte PDF nativo."
     )
     simulate: Optional[bool] = Field(
-        None, description="Forzar simulación/impresora virtual (solo desarrollo)"
+        None, description="Simular el trabajo sin enviarlo a una impresora"
     )
     gamma: Optional[int] = Field(
-        None, description="Ajuste de oscuridad 200 (claro) a 1000 (muy oscuro). Default: 500"
+        None, ge=200, le=1000, description="Ajuste de oscuridad 200 (claro) a 1000 (muy oscuro). Default: 500"
     )
     cut_margin_lines: Optional[int] = Field(
         None,
         ge=0,
         le=20,
-        description="Líneas de avance antes del corte generado por Moviu en html, image o PDF térmico. Usa la configuración global por defecto.",
+        description="Líneas de avance antes del corte generado por Moviu para contenido térmico rasterizado.",
     )
 
 
@@ -148,7 +152,7 @@ class PrintResponse(BaseModel):
     host: Optional[str] = None
     port: Optional[int] = None
     bytes: Optional[int] = None
-    printer: Optional[str] = Field(None, description="Nombre de impresora local (para modo pdf)")
+    printer: Optional[str] = Field(None, description="Nombre de la impresora instalada en Windows")
     pages: Optional[int] = Field(None, description="Paginas impresas (para modo pdf)")
     paper_size: Optional[str] = Field(None, description="Tamano de hoja aplicado (para modo pdf)")
     orientation: Optional[str] = Field(None, description="Orientación de hoja aplicada (para modo pdf)")
@@ -227,109 +231,64 @@ def create_api(config: AppConfig) -> FastAPI:
             else None
         )
 
-        # Handle PDF mode with intelligent routing
-        if request.mode == "pdf":
-            # Decode PDF content once
+        # Resolve simulation before any driver or network call, including native PDF.
+        simulate = config.simulate_printer if request.simulate is None else request.simulate
+        if request.mode == "pdf" and printer_name and not simulate:
             try:
-                content = request.content
-                if content.startswith("data:application/pdf"):
-                    _, b64_data = content.split(",", 1)
-                    pdf_data = base64.b64decode(b64_data)
-                else:
-                    pdf_data = base64.b64decode(content)
-            except Exception as exc:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"El PDF debe estar codificado en base64: {exc}"
-                ) from exc
-
-            # Route 1: Print to local system printer by name
-            if printer_name:
-                try:
-                    if request.raw_mode:
-                        result = print_pdf_raw_to_printer(pdf_data, printer_name)
-                    else:
-                        result = print_pdf_to_system_printer(
-                            pdf_data,
-                            printer_name,
-                            dpi=request.dpi,
-                            paper_size=request.paper_size,
-                            paper_width_mm=request.paper_width_mm,
-                            paper_height_mm=request.paper_height_mm,
-                            orientation=request.orientation,
-                        )
-                except SystemPrinterError as exc:
-                    LOGGER.exception("System print job failed")
-                    raise HTTPException(status_code=400, detail=str(exc)) from exc
-                return PrintResponse(**result)
-
-            # Route 2: Print to network printer by host/port
-            if has_explicit_network_target or (not default_local_printer and config.printer_host):
-                target_host = printer_host or config.printer_host
-                target_port = printer_port or config.printer_port or 9100
-
+                data = decode_pdf_data(request.content)
                 if request.raw_mode:
-                    # Send PDF directly via TCP (for printers with native PDF support)
-                    import socket
-                    try:
-                        with socket.create_connection((target_host, target_port), timeout=30) as sock:
-                            sock.sendall(pdf_data)
-                        LOGGER.info("PDF RAW enviado a %s:%d (%d bytes)", target_host, target_port, len(pdf_data))
-                        return PrintResponse(
-                            status="sent",
-                            host=target_host,
-                            port=target_port,
-                            bytes=len(pdf_data),
-                            printer=None,
-                            pages=None,
-                            paper_size=None,
-                            paper_width_mm=None,
-                            paper_height_mm=None,
-                            message=f"PDF enviado directamente a {target_host}:{target_port}",
-                            preview=None,
-                        )
-                    except Exception as exc:
-                        LOGGER.exception("Failed to send PDF to network printer")
-                        raise HTTPException(status_code=400, detail=f"Error al enviar PDF: {exc}") from exc
+                    result = print_pdf_raw_to_printer(data, printer_name)
                 else:
-                    # Render PDF to ESC/POS and send (for thermal printers)
-                    # Falls through to standard processing below
-                    pass
+                    result = print_pdf_to_system_printer(
+                        data,
+                        printer_name,
+                        dpi=request.dpi,
+                        paper_size=request.paper_size,
+                        paper_width_mm=request.paper_width_mm,
+                        paper_height_mm=request.paper_height_mm,
+                        orientation=request.orientation,
+                    )
+            except (DocumentError, SystemPrinterError) as exc:
+                LOGGER.warning("No se pudo imprimir el PDF: %s", exc)
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            return PrintResponse(**result)
 
-        # Handle other modes (thermal printers via TCP)
-        resolved_local_printer = printer_name
-        if resolved_local_printer is None and not has_explicit_network_target:
-            resolved_local_printer = default_local_printer
-
-        resolved_printer_host = None if resolved_local_printer else (printer_host or config.printer_host)
-        resolved_printer_port = None if resolved_local_printer else (printer_port or config.printer_port)
-        simulate = (
-            request.simulate
-            if request.simulate is not None
-            else config.simulate_printer
-        )
-        # Ensure content is passed as string to PrintJob
-        content = request.content
-        if isinstance(content, (dict, list)):
-            import json
-            content = json.dumps(content)
-
+        local = printer_name or (None if has_explicit_network_target else default_local_printer)
         job = PrintJob(
-            mode=request.mode, # type: ignore
-            content=content,
-            printer_host=resolved_printer_host or "",
-            printer_port=resolved_printer_port or 0,
-            printer_name=resolved_local_printer,
+            mode=request.mode,
+            content=request.content,
+            printer_host="" if local else (printer_host or config.printer_host),
+            printer_port=0 if local else (printer_port or config.printer_port),
+            printer_name=local,
             code_page=request.code_page,
             gamma=request.gamma,
             cut_margin_lines=request.cut_margin_lines,
+            # A default USB bridge remains a thermal destination. PDF-native
+            # output is selected by an explicit queue or a network RAW job.
+            native_pdf=request.mode == "pdf" and bool(printer_name or (request.raw_mode and not local)),
         )
         try:
+            paper = {}
+            if simulate and request.mode == "pdf" and printer_name and not request.raw_mode:
+                paper = pdf_paper_options(
+                    request.paper_size, request.paper_width_mm, request.paper_height_mm, request.orientation
+                )
             result = processor.process(job, simulate_override=simulate)
-        except PrinterError as exc:
-            LOGGER.exception("Print job failed")
+            result.update(paper)
+        except (PrinterError, SystemPrinterError) as exc:
+            LOGGER.warning("No se pudo imprimir el trabajo: %s", exc)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return PrintResponse(**result)
+
+    @app.get("/api/formats")
+    def formats(_: None = Depends(require_api_key)) -> dict:
+        """Return the server's formats, independently of the attached device."""
+        return {
+            "version": VERSION,
+            "modes": get_args(PrintMode),
+            "barcode_types": BARCODE_TYPES,
+            "width_dots": processor.width,
+        }
 
     @app.get("/api/health")
     def health(_: None = Depends(require_api_key)) -> dict:

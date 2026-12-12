@@ -11,23 +11,31 @@ import re
 import socket
 import threading
 import time
-from datetime import datetime
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal, Optional
 from uuid import uuid4
 
-from PIL import Image
-
+from .codes import CodeError, render_barcode, render_qr
 from .config import CONFIG_DIR
+from .documents import DocumentError, decode_pdf_data, render_image, render_pdf, render_svg
 from .escpos import image_to_escpos
 from .html_renderer import html_to_image
+from .labels import LabelError, encode_label
 from .system_printer import SystemPrinterError, print_raw_to_system_printer
+from .tickets import TicketError, render_text, render_ticket
+
+
+PrintMode = Literal[
+    "html", "image", "pdf", "raw", "raw_text", "zpl", "hybrid",
+    "text", "ticket", "svg", "qr", "barcode", "tspl", "epl", "cpcl",
+]
 
 
 @dataclass
 class PrintJob:
-    mode: Literal["html", "image", "pdf", "raw", "raw_text", "zpl", "hybrid"]
-    content: str
+    mode: PrintMode
+    content: str | dict
     printer_host: str
     printer_port: int
     printer_name: Optional[str] = None
@@ -35,6 +43,7 @@ class PrintJob:
     code_page: Optional[str] = None
     gamma: Optional[int] = None
     cut_margin_lines: Optional[int] = None
+    native_pdf: bool = False
 
 
 class PrinterError(RuntimeError):
@@ -137,7 +146,9 @@ class PrintProcessor:
                     raise PrinterError(str(exc)) from exc
                 status = str(local_result.get("status", "sent"))
             else:
-                self._send_to_printer(payload, target_host, target_port, job_id=job_id)
+                self._send_to_printer(
+                    payload, target_host, target_port, job_id=job_id, native_pdf=job.native_pdf
+                )
                 status = "sent"
 
         response = {
@@ -152,80 +163,82 @@ class PrintProcessor:
         else:
             response["host"] = target_host
             response["port"] = target_port
+            if job.native_pdf and not simulate:
+                response["message"] = f"PDF enviado directamente a {target_host}:{target_port}"
         if preview_data:
             response["preview"] = preview_data
         return response
 
     def _build_payload(self, job: PrintJob) -> tuple[bytes, dict]:
-        preview: dict = {}
-        if job.mode == "raw_text":
-            payload, text_preview = self._decode_raw_text(job.content, job.code_page)
-            preview = {"text": text_preview, "encoding": (job.code_page or "cp858").lower()}
-            return payload, preview
-        if job.mode == "raw":
-            payload = self._decode_raw(job.content)
-            preview = {"hex": payload.hex()}
-            return payload, preview
-        if job.mode == "zpl":
-            payload, zpl_preview = self._decode_zpl(job.content, job.code_page)
-            preview = {"zpl": zpl_preview, "encoding": (job.code_page or "latin-1").lower()}
-            return payload, preview
-        if job.mode == "image":
-            image = self._decode_image(job.content)
-            # Resize if needed to fit printer width
-            if image.width > self.width:
-                ratio = self.width / image.width
-                new_height = int(image.height * ratio)
-                image = image.resize((self.width, new_height), Image.Resampling.LANCZOS)
-            preview = {"image": image}
-        elif job.mode == "html":
-            image = html_to_image(job.content, width=self.width)
-            preview = {"image": image, "html": job.content}
-        elif job.mode == "pdf":
-            image = self._decode_pdf(job.content)
-            preview = {"image": image}
-        elif job.mode == "hybrid":
-            # Hybrid mode: content is JSON with {image: "...", commands: "..."}
-            try:
-                data = json.loads(job.content)
-                image_data = data.get("image")
-                commands_data = data.get("commands")
+        try:
+            return self._encode(job)
+        except (CodeError, DocumentError, LabelError, TicketError) as exc:
+            raise PrinterError(str(exc)) from exc
 
-                if not image_data or not commands_data:
-                    raise PrinterError("Modo hybrid requiere 'image' y 'commands' en el JSON")
-
-                # Process image (no cut)
-                image = self._decode_image(image_data)
-                if image.width > self.width:
-                    ratio = self.width / image.width
-                    new_height = int(image.height * ratio)
-                    image = image.resize((self.width, new_height), Image.Resampling.LANCZOS)
-                
-                gamma = self._get_actual_gamma(job.gamma)
-                image_payload = image_to_escpos(image, cut=False, gamma=gamma)
-                
-                # Process commands
-                commands_payload = self._decode_raw(commands_data)
-                
-                preview = {"image": image, "commands_hex": commands_payload.hex()}
-                return image_payload + commands_payload, preview
-            except json.JSONDecodeError as exc:
-                raise PrinterError(f"Contenido hybrid inválido (debe ser JSON): {exc}") from exc
+    def _encode(self, job: PrintJob) -> tuple[bytes, dict]:
+        mode, content = job.mode, job.content
+        if mode in ("ticket", "barcode"):
+            if not isinstance(content, dict):
+                raise PrinterError(f"El modo {mode} requiere un objeto JSON en content")
+            image = render_ticket(content, self.width) if mode == "ticket" else render_barcode(content, self.width)
+        elif mode == "hybrid":
+            return self._hybrid_payload(content, job.gamma)
+        elif not isinstance(content, str):
+            raise PrinterError(f"El modo {mode} requiere una cadena en content")
+        elif mode == "raw_text":
+            payload, text = self._decode_raw_text(content, job.code_page)
+            return payload, {"text": text, "encoding": (job.code_page or "cp858").lower()}
+        elif mode == "raw":
+            payload = self._decode_raw(content)
+            return payload, {"hex": payload.hex()}
+        elif mode in ("zpl", "tspl", "epl", "cpcl"):
+            if mode == "zpl":
+                payload, text = self._decode_zpl(content, job.code_page)
+            else:
+                payload, text = encode_label(mode, content, job.code_page)
+            return payload, {"text": text, "encoding": (job.code_page or "latin-1").strip().lower()}
+        elif mode == "pdf":
+            data = decode_pdf_data(content)
+            if job.native_pdf:
+                return data, {"pdf": True}
+            image = render_pdf(data, self.width)
+        elif mode == "html":
+            image = html_to_image(content, width=self.width)
+        elif mode == "image":
+            image = render_image(content, self.width)
+        elif mode == "svg":
+            image = render_svg(content, self.width)
+        elif mode == "text":
+            image = render_text(content, self.width)
+        elif mode == "qr":
+            image = render_qr(content, self.width)
         else:
-            raise PrinterError(f"Modo no soportado: {job.mode}")
-        
-        gamma = self._get_actual_gamma(job.gamma)
-        cut_margin_lines = (
-            job.cut_margin_lines
-            if job.cut_margin_lines is not None
-            else self.cut_margin_lines
-        )
+            raise PrinterError(f"Modo no soportado: {mode}")
+
+        preview = {"image": image}
+        if mode == "html":
+            preview["html"] = content
         return image_to_escpos(
             image,
-            gamma=gamma,
+            gamma=self._get_actual_gamma(job.gamma),
             cut=job.auto_cut,
-            cut_margin_lines=cut_margin_lines,
+            cut_margin_lines=self.cut_margin_lines if job.cut_margin_lines is None else job.cut_margin_lines,
         ), preview
+
+    def _hybrid_payload(self, content: str | dict, gamma: Optional[int]) -> tuple[bytes, dict]:
+        if isinstance(content, str):
+            try:
+                content = json.loads(content)
+            except (ValueError, RecursionError) as exc:
+                raise PrinterError("Contenido hybrid inválido. Se esperaba JSON") from exc
+        if not isinstance(content, dict) or not all(
+            isinstance(content.get(key), str) and content[key] for key in ("image", "commands")
+        ):
+            raise PrinterError("Modo hybrid requiere 'image' y 'commands' en el JSON")
+        image = render_image(content["image"], self.width)
+        commands = self._decode_raw(content["commands"])
+        raster = image_to_escpos(image, cut=False, gamma=self._get_actual_gamma(gamma))
+        return raster + commands, {"image": image, "commands_hex": commands.hex()}
 
     @staticmethod
     def _decode_raw(content: str) -> bytes:
@@ -346,90 +359,13 @@ class PrintProcessor:
         return bytes([0x1B, 0x74, mapping[encoding]])
 
     @staticmethod
-    def _decode_image(data: str) -> Image.Image:
-        try:
-            if data.startswith("data:image"):
-                _, b64_data = data.split(",", 1)
-                raw = base64.b64decode(re.sub(r"\s+", "", b64_data), validate=True)
-            else:
-                stripped = re.sub(r"\s+", "", data.strip())
-                try:
-                    # Try hex first as it's more specific
-                    raw = bytes.fromhex(stripped)
-                except ValueError:
-                    raw = base64.b64decode(stripped, validate=True)
-        except Exception as exc:  # noqa: BLE001
-            raise PrinterError("La imagen debe estar codificada en base64 o hexadecimal") from exc
-        return Image.open(io.BytesIO(raw))
-
-    def _decode_pdf(self, data: str) -> Image.Image:
-        """Convert a base64-encoded PDF to a single concatenated image.
-
-        Each page is rendered and all pages are stacked vertically.
-        The result is resized to fit the printer width.
-        """
-        try:
-            import fitz  # PyMuPDF
-        except ImportError as exc:
-            raise PrinterError(
-                "PyMuPDF no está instalado. Ejecuta: pip install pymupdf"
-            ) from exc
-
-        try:
-            if data.startswith("data:application/pdf"):
-                _, b64_data = data.split(",", 1)
-                raw = base64.b64decode(re.sub(r"\s+", "", b64_data), validate=True)
-            else:
-                raw = base64.b64decode(re.sub(r"\s+", "", data), validate=True)
-        except Exception as exc:  # noqa: BLE001
-            raise PrinterError("El PDF debe estar codificado en base64") from exc
-
-        try:
-            doc = fitz.open(stream=raw, filetype="pdf")
-        except Exception as exc:  # noqa: BLE001
-            raise PrinterError(f"No se pudo abrir el PDF: {exc}") from exc
-
-        if doc.page_count == 0:
-            raise PrinterError("El PDF no tiene páginas")
-
-        images: list[Image.Image] = []
-        # Calculate zoom to fit printer width (72 DPI base)
-        zoom = self.width / 595.0  # A4 width in points ≈ 595
-        mat = fitz.Matrix(zoom, zoom)
-
-        for page_num in range(doc.page_count):
-            page = doc.load_page(page_num)
-            pix = page.get_pixmap(matrix=mat, colorspace=fitz.csGRAY)
-            img = Image.frombytes("L", (pix.width, pix.height), pix.samples)
-            images.append(img)
-
-        doc.close()
-
-        # Concatenate all pages vertically
-        total_height = sum(img.height for img in images)
-        final_width = max(img.width for img in images)
-        combined = Image.new("L", (final_width, total_height), 255)
-
-        y_offset = 0
-        for img in images:
-            combined.paste(img, (0, y_offset))
-            y_offset += img.height
-
-        # Resize if needed to fit printer width
-        if combined.width > self.width:
-            ratio = self.width / combined.width
-            new_height = int(combined.height * ratio)
-            combined = combined.resize((self.width, new_height), Image.Resampling.LANCZOS)
-
-        return combined
-
-    @staticmethod
     def _send_to_printer(
         payload: bytes,
         host: Optional[str],
         port: Optional[int],
         *,
         job_id: Optional[str] = None,
+        native_pdf: bool = False,
     ) -> None:
         target_host = host or "127.0.0.1"
         target_port = port or 9100
@@ -438,23 +374,16 @@ class PrintProcessor:
 
         try:
             with send_lock:
-                with socket.create_connection((target_host, target_port), timeout=10) as sock:
-                    total_sent = 0
-                    view = memoryview(payload)
-
-                    # Use smaller chunks to improve compatibility with low-buffer printers.
-                    chunk_size = 4096
-                    while total_sent < payload_size:
-                        sent = sock.send(view[total_sent : total_sent + chunk_size])
-                        if sent <= 0:
-                            raise PrinterError(
-                                f"Socket send devolvio {sent} en offset {total_sent}/{payload_size}"
-                            )
-                        total_sent += sent
-
-                        # Tiny pacing to avoid overrun on some ESC/POS network adapters.
-                        if total_sent < payload_size:
-                            time.sleep(0.002)
+                with socket.create_connection((target_host, target_port), timeout=30 if native_pdf else 10) as sock:
+                    if native_pdf:
+                        sock.sendall(payload)
+                    else:
+                        # Pace small chunks for thermal adapters with limited buffers.
+                        view = memoryview(payload)
+                        for offset in range(0, payload_size, 4096):
+                            if offset:
+                                time.sleep(0.002)
+                            sock.sendall(view[offset:offset + 4096])
         except OSError as exc:
             raise PrinterError(
                 f"No se pudo enviar el trabajo a {target_host}:{target_port}: {exc}"
@@ -482,7 +411,7 @@ class PrintProcessor:
         safe_job_id = job_id.replace(":", "-")
         base = jobs_dir / f"job-{safe_job_id}"
 
-        payload_path = base.with_suffix(".bin")
+        payload_path = base.with_suffix(".pdf" if preview.get("pdf") else ".bin")
         payload_path.write_bytes(payload)
 
         summary_lines = [
@@ -509,9 +438,10 @@ class PrintProcessor:
 
         if "text" in preview:
             text_path = base.with_suffix(".txt")
-            text_path.write_text(preview["text"], encoding="utf-8")
+            text_path.write_text(preview["text"], encoding="utf-8", newline="")
             summary_lines.append(f"Vista previa texto: {text_path}")
             inline_preview["text"] = preview["text"]
+            inline_preview["encoding"] = preview["encoding"]
         if "hex" in preview:
             hex_path = base.with_suffix(".hex")
             hex_path.write_text(preview["hex"], encoding="utf-8")

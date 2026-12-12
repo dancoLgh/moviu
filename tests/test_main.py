@@ -23,6 +23,15 @@ class MainEntryPointTests(unittest.TestCase):
 
             self.assertEqual(marker.read_text(encoding="ascii"), "expected-token")
 
+    def test_missing_print_resources_prevent_update_attestation(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            marker = Path(temp_dir) / "self-test"
+            with patch.dict(os.environ, MOVIU_SELF_TEST_FILE=str(marker), MOVIU_SELF_TEST_TOKEN="ok"):
+                with patch("moviu_server.tickets.ASSETS_DIR", Path(temp_dir)):
+                    with self.assertRaises(OSError):
+                        main.packaged_self_test()
+            self.assertFalse(marker.exists())
+
     @patch("main.packaged_self_test", side_effect=ImportError("missing native module"))
     def test_self_test_exits_cleanly_when_runtime_import_fails(self, _self_test):
         with patch.object(main.sys, "argv", ["MoviuPrintServer", "--self-test"]):

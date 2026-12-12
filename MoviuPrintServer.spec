@@ -7,6 +7,11 @@ a = Analysis(
     datas=[
         ("moviu_server/assets/moviu-isotipo.png", "moviu_server/assets"),
         ("moviu_server/assets/moviu-isotipo.ico", "moviu_server/assets"),
+        ("moviu_server/assets/NotoSans-Regular.ttf", "moviu_server/assets"),
+        ("moviu_server/assets/NotoSans-Bold.ttf", "moviu_server/assets"),
+        ("moviu_server/assets/NotoSansMono-Regular.ttf", "moviu_server/assets"),
+        ("moviu_server/assets/Noto-LICENSE.txt", "moviu_server/assets"),
+        ("moviu_server/assets/Code-LICENSES.txt", "moviu_server/assets"),
         ("CHANGELOG.md", "."),
     ],
     hiddenimports=["PIL._tkinter_finder"],

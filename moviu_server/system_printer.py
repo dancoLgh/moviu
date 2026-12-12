@@ -9,6 +9,8 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
+from .documents import MUPDF_LOCK
+
 logger = logging.getLogger(__name__)
 
 if platform.system() == "Windows":
@@ -47,19 +49,18 @@ _PAPER_SIZE_CONSTANT_BY_ALIAS = {
 }
 
 
-def _resolve_paper_size_code(paper_size: str) -> int:
-    """Resolve user-provided paper size into a Windows DMPAPER code."""
+def _paper_size_constant(paper_size: str) -> str | int:
+    """Validate a Windows paper name even when previewing on Linux."""
     normalized = (
         paper_size.strip().lower().replace(" ", "").replace("-", "").replace("_", "")
     )
     if not normalized:
         raise SystemPrinterError("paper_size no puede estar vacío")
 
-    if normalized.isdigit():
-        code = int(normalized)
-        if code <= 0:
-            raise SystemPrinterError("paper_size numérico debe ser mayor a 0")
-        return code
+    if normalized.isascii() and normalized.isdigit():
+        if len(normalized) > 5 or not 1 <= int(normalized) <= 32767:
+            raise SystemPrinterError("paper_size numérico debe estar entre 1 y 32767")
+        return int(normalized)
 
     constant_name = _PAPER_SIZE_CONSTANT_BY_ALIAS.get(normalized)
     if not constant_name:
@@ -68,6 +69,14 @@ def _resolve_paper_size_code(paper_size: str) -> int:
             f"paper_size '{paper_size}' no soportado. Usa {supported} o un código DMPAPER numérico."
         )
 
+    return constant_name
+
+
+def _resolve_paper_size_code(paper_size: str) -> int:
+    """Look up a validated paper size in the Windows driver constants."""
+    constant_name = _paper_size_constant(paper_size)
+    if isinstance(constant_name, int):
+        return constant_name
     if win32con is None:
         raise SystemPrinterError("paper_size solo está disponible en Windows")
 
@@ -97,6 +106,37 @@ def _resolve_custom_paper_size_tenths_mm(width_mm: float, height_mm: float) -> t
     return width_tenths, height_tenths
 
 
+def pdf_paper_options(
+    paper_size: str | None,
+    paper_width_mm: float | None,
+    paper_height_mm: float | None,
+    orientation: str | None,
+) -> dict:
+    """Check job settings before creating a preview or touching a driver."""
+    if orientation not in (None, 'portrait', 'landscape'):
+        raise SystemPrinterError("orientation debe ser portrait o landscape")
+    has_custom_width = paper_width_mm is not None
+    has_custom_height = paper_height_mm is not None
+    if has_custom_width != has_custom_height:
+        raise SystemPrinterError(
+            "Para tamaño personalizado debes enviar paper_width_mm y paper_height_mm juntos"
+        )
+    if paper_size is not None and has_custom_width:
+        raise SystemPrinterError(
+            "No combines paper_size con paper_width_mm/paper_height_mm; usa solo una opción"
+        )
+
+    if paper_size is not None:
+        _paper_size_constant(paper_size)
+    if paper_width_mm is not None and paper_height_mm is not None:
+        _resolve_custom_paper_size_tenths_mm(paper_width_mm, paper_height_mm)
+    options = {
+        "paper_size": paper_size, "orientation": orientation,
+        "paper_width_mm": paper_width_mm, "paper_height_mm": paper_height_mm,
+    }
+    return {key: value for key, value in options.items() if value is not None}
+
+
 def _render_pdf_to_images(pdf_data: bytes, dpi: int = 150) -> list:
     """Render PDF pages to PIL Images using PyMuPDF."""
     try:
@@ -109,25 +149,20 @@ def _render_pdf_to_images(pdf_data: bytes, dpi: int = 150) -> list:
     from PIL import Image
 
     try:
-        doc = fitz.open(stream=pdf_data, filetype="pdf")
+        with MUPDF_LOCK, fitz.open(stream=pdf_data, filetype="pdf") as doc:
+            if doc.needs_pass:
+                raise SystemPrinterError("El PDF requiere una contraseña")
+            if not doc.page_count:
+                raise SystemPrinterError("El PDF no tiene páginas")
+            images = []
+            for page in doc:
+                pix = page.get_pixmap(dpi=dpi, colorspace=fitz.csRGB, alpha=False)
+                images.append(Image.frombytes("RGB", (pix.width, pix.height), pix.samples))
+            return images
+    except SystemPrinterError:
+        raise
     except Exception as exc:
-        raise SystemPrinterError(f"No se pudo abrir el PDF: {exc}") from exc
-
-    if doc.page_count == 0:
-        raise SystemPrinterError("El PDF no tiene páginas")
-
-    images = []
-    zoom = dpi / 72.0  # 72 is the base DPI for PDF
-    mat = fitz.Matrix(zoom, zoom)
-
-    for page_num in range(doc.page_count):
-        page = doc.load_page(page_num)
-        pix = page.get_pixmap(matrix=mat)
-        img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-        images.append(img)
-
-    doc.close()
-    return images
+        raise SystemPrinterError(f"No se pudo renderizar el PDF: {exc}") from exc
 
 
 def print_pdf_to_system_printer(
@@ -155,18 +190,8 @@ def print_pdf_to_system_printer(
     Returns:
         dict with status and details.
     """
-    if orientation not in (None, 'portrait', 'landscape'):
-        raise SystemPrinterError("orientation debe ser portrait o landscape")
+    options = pdf_paper_options(paper_size, paper_width_mm, paper_height_mm, orientation)
     has_custom_width = paper_width_mm is not None
-    has_custom_height = paper_height_mm is not None
-    if has_custom_width != has_custom_height:
-        raise SystemPrinterError(
-            "Para tamaño personalizado debes enviar paper_width_mm y paper_height_mm juntos"
-        )
-    if paper_size is not None and has_custom_width:
-        raise SystemPrinterError(
-            "No combines paper_size con paper_width_mm/paper_height_mm; usa solo una opción"
-        )
 
     if platform.system() != "Windows":
         # For non-Windows, save to temp and log
@@ -180,14 +205,7 @@ def print_pdf_to_system_printer(
             "message": f"PDF guardado en {job_path} (no Windows)",
             "printer": "none",
         }
-        if paper_size is not None:
-            result["paper_size"] = paper_size
-        if orientation is not None:
-            result["orientation"] = orientation
-        if has_custom_width and has_custom_height:
-            result["paper_width_mm"] = paper_width_mm
-            result["paper_height_mm"] = paper_height_mm
-        return result
+        return {**result, **options}
 
     if win32print is None or win32ui is None:
         raise SystemPrinterError("win32print/win32ui no disponible")
@@ -214,7 +232,7 @@ def print_pdf_to_system_printer(
     custom_paper_height_tenths: Optional[int] = None
     if paper_size:
         paper_size_code = _resolve_paper_size_code(paper_size)
-    elif has_custom_width and has_custom_height:
+    elif has_custom_width:
         assert paper_width_mm is not None
         assert paper_height_mm is not None
         custom_paper_width_tenths, custom_paper_height_tenths = _resolve_custom_paper_size_tenths_mm(
@@ -343,14 +361,7 @@ def print_pdf_to_system_printer(
             "printer": target_printer,
             "pages": len(images),
         }
-        if paper_size is not None:
-            result["paper_size"] = paper_size
-        if orientation is not None:
-            result["orientation"] = orientation
-        if has_custom_width and has_custom_height:
-            result["paper_width_mm"] = paper_width_mm
-            result["paper_height_mm"] = paper_height_mm
-        return result
+        return {**result, **options}
 
     except Exception as exc:
         raise SystemPrinterError(f"Error al imprimir: {exc}") from exc
