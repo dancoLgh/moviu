@@ -14,7 +14,7 @@ def packaged_self_test() -> int:
 
     from moviu_server.codes import render_barcode
     from moviu_server.documents import render_svg
-    from moviu_server.print_queue import local_backend
+    from moviu_server.print_queue import Service, local_backend
     from moviu_server.tickets import render_text, render_ticket
 
     ssl.create_default_context()
@@ -34,8 +34,15 @@ def packaged_self_test() -> int:
     # live queue when a packaging test has explicitly provided one.
     backend = local_backend()
     test_printer = os.environ.get("MOVIU_SELF_TEST_PRINTER")
-    if test_printer and test_printer not in backend.read().printers:
-        return 1
+    if test_printer:
+        snapshot = backend.read()
+        if snapshot.service != Service.RUNNING:
+            return 2
+        if test_printer not in snapshot.printers:
+            return 3
+        expected = os.environ.get("MOVIU_SELF_TEST_JOB")
+        if expected and not any(str(job.number) == expected for job in snapshot.visible(test_printer)):
+            return 4
 
     marker_path = os.environ.get("MOVIU_SELF_TEST_FILE")
     marker_token = os.environ.get("MOVIU_SELF_TEST_TOKEN")

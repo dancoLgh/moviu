@@ -1,5 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import sys
+
+# pywintypes imports win32timezone from native code when converting the
+# Submitted timestamp on the first real JOB_INFO_1 returned by EnumJobs.
+hiddenimports = ["PIL._tkinter_finder"]
+if sys.platform == "win32":
+    hiddenimports.append("win32timezone")
+
 a = Analysis(
     ["main.py"],
     pathex=[],
@@ -14,7 +22,7 @@ a = Analysis(
         ("moviu_server/assets/Code-LICENSES.txt", "moviu_server/assets"),
         ("CHANGELOG.md", "."),
     ],
-    hiddenimports=["PIL._tkinter_finder"],
+    hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

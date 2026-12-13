@@ -5,11 +5,24 @@ from pathlib import Path
 from unittest.mock import patch
 
 import main
+from moviu_server.print_queue import JobState, QueueJob, QueueSnapshot, Service
 
 
 class MainEntryPointTests(unittest.TestCase):
     def test_packaged_self_test_loads_ssl_runtime(self):
         self.assertEqual(main.packaged_self_test(), 0)
+
+    @patch("moviu_server.print_queue.local_backend")
+    def test_print_queue_probe_is_opt_in_and_verifies_the_expected_job(self, factory):
+        backend = factory.return_value
+        self.assertEqual(main.packaged_self_test(), 0)
+        backend.read.assert_not_called()
+        job = QueueJob("Caja", 17, "Prueba", "Caja", "hoy", JobState.WAITING)
+        with patch.dict(os.environ, MOVIU_SELF_TEST_PRINTER="Caja", MOVIU_SELF_TEST_JOB="17"):
+            backend.read.return_value = QueueSnapshot(Service.RUNNING, ("Caja",), (job,))
+            self.assertEqual(main.packaged_self_test(), 0)
+            backend.read.return_value = QueueSnapshot(Service.RUNNING, ("Caja",))
+            self.assertEqual(main.packaged_self_test(), 4)
 
     def test_packaged_self_test_writes_requested_attestation(self):
         with tempfile.TemporaryDirectory() as temp_dir:

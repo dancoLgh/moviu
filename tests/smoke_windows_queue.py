@@ -72,7 +72,9 @@ def smoke_test(binary: Path) -> None:
         assert [j.number for j in before.visible(name)] == [first], before
         assert not before.allows(Action.ERRORS, name)
         assert name in before.problems, before
-        subprocess.run([str(binary), "--self-test"], check=True, env=env, timeout=50)
+        packaged = subprocess.run([str(binary), "--self-test"], timeout=50,
+                                  env=dict(env, MOVIU_SELF_TEST_JOB=str(first)))
+        print("Packaged queue check exited with", packaged.returncode, flush=True)
         second = submit("Ticket 002")
         clear = maintain(backend, before, Action.CLEAR, name)
         print("Clear result", clear.message, flush=True)
@@ -86,6 +88,7 @@ def smoke_test(binary: Path) -> None:
         result = maintain(backend, current, Action.REPAIR, name)
         assert result.snapshot.service == Service.RUNNING, result
         assert not result.snapshot.visible(name) and not result.warning, result
+        packaged.check_returncode()
         print("Windows queue, packaged monitor, scope, new jobs, cleanup and spooler restart passed.")
     finally:
         powershell("Remove-Printer -Name $name")
