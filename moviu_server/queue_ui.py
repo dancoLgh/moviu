@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 from typing import Callable
 
 from .print_queue import (
@@ -45,7 +45,7 @@ class QueueMonitor:
         self.cards.append((status, button))
 
     def _tick(self) -> None:
-        visible = self.dialog is not None or any(label.winfo_viewable() for label, _ in self.cards)
+        visible = (self.dialog and self.dialog.winfo_viewable()) or any(label.winfo_viewable() for label, _ in self.cards)
         if visible and time.monotonic() - self._last_read >= (4 if self.dialog else 12):
             self.refresh()
         self.root.after(1000, self._tick)
@@ -105,10 +105,7 @@ class QueueMonitor:
             return
         self._confirming = True
         try:
-            confirmed = messagebox.askyesno(
-                dialog.buttons[action].cget("text"), before.confirmation(action, printer, self.backend.system),
-                parent=dialog, icon=messagebox.WARNING, default=messagebox.NO,
-            )
+            confirmed = dialog.confirm(action, before.confirmation(action, printer, self.backend.system))
         finally:
             self._confirming = False
         if not confirmed or self.dialog is not dialog:
@@ -247,6 +244,44 @@ class QueueDialog(tk.Toplevel):
         self.notice("")
         self.render()
 
+    def confirm(self, action: Action, message: str) -> bool:
+        """Keep destructive actions explicit and localized even on non-Spanish desktops."""
+        window = tk.Toplevel(self)
+        window.withdraw()
+        window.transient(self)
+        window.title("Confirmar · Moviu")
+        follow_background(window)
+        panel = ttk.Frame(window, style="Card.TFrame", padding=20)
+        panel.pack(fill=tk.BOTH, expand=True, padx=12, pady=12)
+        label = self.buttons[action].cget("text")
+        ttk.Label(panel, text=f"¿{label}?", style="CardTitle.TLabel").pack(anchor="w")
+        wrap = min(self.winfo_screenwidth() - 110, max(390, self.winfo_width() * 3 // 5))
+        ttk.Label(panel, text=message, wraplength=wrap, justify="left").pack(anchor="w", pady=(12, 20))
+        confirmed = False
+
+        def accept() -> None:
+            nonlocal confirmed
+            confirmed = True
+            window.destroy()
+
+        style = "Primary.TButton" if action == Action.RESTART else "Stop.TButton"
+        proceed = ttk.Button(panel, text=label, command=accept, style=style)
+        proceed.pack(side=tk.RIGHT)
+        cancel = ttk.Button(panel, text="Cancelar", command=window.destroy, default="active")
+        cancel.pack(side=tk.RIGHT, padx=(0, 10))
+        window.bind("<Escape>", lambda _event: window.destroy())
+        window.bind("<Return>", lambda _event: accept() if window.focus_get() is proceed else window.destroy())
+        window.update_idletasks()
+        x = self.winfo_rootx() + (self.winfo_width() - window.winfo_reqwidth()) // 2
+        y = self.winfo_rooty() + (self.winfo_height() - window.winfo_reqheight()) // 2
+        window.geometry(f"+{max(0, x)}+{max(0, y)}")
+        window.resizable(False, False)
+        window.deiconify()
+        window.grab_set()
+        cancel.focus_set()
+        self.wait_window(window)
+        return confirmed
+
     def notice(self, message: str, style: str = "Status.TLabel") -> None:
         self.result.configure(text=message, style=style)
         if message:
@@ -261,13 +296,16 @@ class QueueDialog(tk.Toplevel):
         # Never expand a selected printer to "all" when it disappears.
         if self.printer and self.printer not in names:
             names.append(self.printer)
-        self.selector.configure(values=["Todas las impresoras", *names],
+        all_printers = "Todas las impresoras"
+        if all_printers in names:
+            all_printers += " (equipo)"
+        self.selector.configure(values=[all_printers, *names],
                                 state="disabled" if working or not names else "readonly")
         self.selector.current(names.index(self.printer) + 1 if self.printer else 0)
         self.refresh.state(["disabled"] if working else ["!disabled"])
         jobs = snapshot.visible(self.printer) if snapshot else ()
         errors = any(job.state == JobState.ERROR for job in jobs)
-        summary = snapshot.summary(self.printer) if snapshot else "Consultando…"
+        summary = snapshot.summary(self.printer, show_problem=False) if snapshot else "Consultando…"
         self.status.configure(text=summary, style="QueueProblem.TLabel" if errors else "BodyStrong.TLabel")
         for action, button in self.buttons.items():
             enabled = snapshot and not working and snapshot.allows(action, self.printer)
@@ -302,6 +340,8 @@ class QueueDialog(tk.Toplevel):
                 self.problem.grid()
         else:
             text = detail or summary
+            if snapshot and snapshot.service == Service.RUNNING:
+                self.status.configure(text="Servicio activo", style="QueueSuccess.TLabel")
             if snapshot and snapshot.service == Service.UNAVAILABLE:
                 text += "\nLas impresiones directas por red no pasan por la cola del sistema."
             self.empty.configure(text=text)

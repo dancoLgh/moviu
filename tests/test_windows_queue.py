@@ -94,18 +94,22 @@ class WindowsQueueTests(unittest.TestCase):
         self.api.SetJob.assert_called_once_with("Oficina", 9, 0, None, 5)
         self.assertEqual(self.api.ClosePrinter.call_count, 2)
 
+    def test_real_spawn_and_pipe_round_trip_without_touching_printers(self):
+        self.assertIsNone(win._spooler_call(jobs=()))
+
     def test_hung_spooler_is_terminated_and_restart_remains_available(self):
         with patch.object(win, "get_context") as factory:
             context = factory.return_value
             receive, send = context.Pipe.return_value = (Mock(), Mock())
             receive.__enter__ = send.__enter__ = Mock()
             receive.__exit__ = send.__exit__ = Mock(return_value=False)
-            child = context.Process.return_value.__enter__.return_value
+            child = context.Process.return_value
             receive.poll.return_value = False
             snapshot = win.WindowsQueue().read()
             self.assertEqual(snapshot.service, Service.UNREACHABLE)
             self.assertTrue(snapshot.can_restart)
             child.terminate.assert_called_once()
+            child.close.assert_called_once()
             send.close.assert_called_once()
 
     @patch("moviu_server.windows_queue.subprocess.run")

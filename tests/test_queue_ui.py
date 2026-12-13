@@ -53,7 +53,7 @@ class QueueWindowTests(DesktopWindowTestCase):
         self.backend.cancel.assert_not_called()
         self.backend.restart.assert_not_called()
 
-    @patch("moviu_server.queue_ui.messagebox.askyesno", return_value=False)
+    @patch("moviu_server.queue_ui.QueueDialog.confirm", return_value=False)
     def test_confirmation_defaults_to_no_and_scope_never_widens(self, confirm):
         self.monitor.open()
         self.wait_for_refresh()
@@ -66,14 +66,39 @@ class QueueWindowTests(DesktopWindowTestCase):
         dialog.buttons[Action.REPAIR].invoke()
         self.assertIn("Oficina", confirm.call_args.args[1])
         self.assertIn("todas las impresoras", confirm.call_args.args[1])
-        self.assertEqual(confirm.call_args.kwargs["default"], "no")
         self.backend.cancel.assert_not_called()
         self.backend.restart.assert_not_called()
         self.monitor._show(replace(self.initial, printers=("Caja",), jobs=self.jobs[:2]))
         self.assertEqual(dialog.printer, "Oficina")
         self.assertTrue(dialog.buttons[Action.CLEAR].instate(["disabled"]))
 
-    @patch("moviu_server.queue_ui.messagebox.askyesno", return_value=True)
+    def test_spanish_confirmation_opens_with_cancel_as_default(self):
+        self.monitor.open()
+        self.wait_for_refresh()
+        dialog = self.monitor.dialog
+        for accept in (False, True):
+            labels = []
+
+            def interact():
+                window = dialog.grab_current()
+                if window is None:
+                    dialog.after(30, interact)
+                    return
+                panel = window.winfo_children()[0]
+                buttons = [c for c in panel.winfo_children() if c.winfo_class() == "TButton"]
+                labels.extend(b.cget("text") for b in buttons)
+                chosen = next(b for b in buttons if str(b.cget("default")) == "active")
+                labels.append(chosen.cget("text"))
+                if accept:
+                    chosen = next(b for b in buttons if b is not chosen)
+                chosen.invoke()
+
+            dialog.after(60, interact)
+            self.assertEqual(dialog.confirm(Action.REPAIR, "Dos trabajos"), accept)
+            self.assertCountEqual(labels[:2], ["Cancelar", "Limpiar y reiniciar"])
+            self.assertEqual(labels[-1], "Cancelar")
+
+    @patch("moviu_server.queue_ui.QueueDialog.confirm", return_value=True)
     def test_action_uses_snapshot_while_a_poll_or_dialog_close_is_pending(self, confirm):
         self.monitor.open()
         self.wait_for_refresh()

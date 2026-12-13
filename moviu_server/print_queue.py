@@ -72,6 +72,10 @@ class QueueSnapshot:
     def targets(self, action: Action, printer: str | None) -> tuple[QueueJob, ...]:
         if action == Action.RESTART or self.service != Service.RUNNING:
             return ()
+        if action == Action.REPAIR:
+            # A stalled "Deleting" job can itself be the reason to restart.
+            # Adapters skip already-pending deletions. Verify them afterwards.
+            return self.visible(printer)
         return tuple(job for job in self.visible(printer) if job.eligible(action == Action.ERRORS))
 
     def allows(self, action: Action, printer: str | None) -> bool:
@@ -79,7 +83,7 @@ class QueueSnapshot:
             return False
         return action == Action.RESTART or bool(self.targets(action, printer))
 
-    def summary(self, printer: str | None = None) -> str:
+    def summary(self, printer: str | None = None, *, show_problem: bool = True) -> str:
         if self.service != Service.RUNNING:
             return self.service.value
         jobs = self.visible(printer)
@@ -87,7 +91,7 @@ class QueueSnapshot:
         if errors:
             return f"{len(jobs)} en cola · {errors} con error"
         problems = [msg for name, msg in self.problems.items() if printer in (None, name)]
-        if problems:
+        if problems and show_problem:
             return problems[0] if len(problems) == 1 else f"{len(problems)} impresoras para revisar"
         if not self.printers:
             return "Sin impresoras instaladas"
@@ -99,19 +103,21 @@ class QueueSnapshot:
         parts = []
         if action != Action.RESTART:
             count = len(self.targets(action, printer))
-            scope = f"«{printer}»" if printer else "todas las impresoras del equipo"
+            scope = f"«{printer}»" if printer else "todas las impresoras"
             jobs = "1 trabajo" if count == 1 else f"{count} trabajos"
             if action == Action.ERRORS:
                 jobs += " con error"
-            parts.append(f"Vas a eliminar {jobs} de {scope}. Esta acción no se puede deshacer.")
+            text = f"Vas a eliminar {jobs} de {scope}."
             if action == Action.ERRORS:
-                parts.append("Se conservarán los demás trabajos.")
+                text += " Los demás se conservarán."
             else:
-                parts.append("Puede incluir documentos de otras personas, incluso en impresión.")
+                text += " Puede haber documentos de otras personas."
+            parts.append(f"{text} Esta acción no se puede deshacer.")
         if action.restarts:
             verb = "iniciar" if self.service == Service.STOPPED else "reiniciar"
-            parts.append(f"Vas a {verb} el servicio de impresión de {system} para todas las impresoras del equipo.")
-            parts.append("El sistema puede pedir permiso de administrador.")
+            scope = " para todas las impresoras" if printer or action == Action.RESTART else ""
+            parts.append(f"Se va a {verb} el servicio de impresión de {system}{scope}. "
+                         "El sistema puede pedir permiso de administrador.")
         return "\n\n".join(parts)
 
 
@@ -156,9 +162,10 @@ def maintain(
     targets = before.targets(action, printer)
     warnings = []
     completed = []
-    if targets:
+    to_cancel = tuple(job for job in targets if job.state != JobState.DELETING)
+    if to_cancel:
         try:
-            backend.cancel(targets, action == Action.ERRORS)
+            backend.cancel(to_cancel, action == Action.ERRORS)
         except QueueError as exc:
             warnings.append(str(exc))
     if action.restarts:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import ctypes
 from itertools import groupby
 from multiprocessing import get_context
@@ -154,7 +154,8 @@ def _spooler_call(jobs=None, errors_only=False):
     # an unresponsive spooler. Bound them in a disposable helper process.
     context = get_context("spawn")
     receive, send = context.Pipe(duplex=False)
-    with receive, send, context.Process(target=_worker, args=(send, jobs, errors_only), daemon=True) as child:
+    worker = context.Process(target=_worker, args=(send, jobs, errors_only), daemon=True)
+    with receive, send, closing(worker) as child:
         child.start()
         send.close()
         try:

@@ -57,6 +57,14 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(result.snapshot.visible("Caja"), (arrival,))
         self.assertNotIn("Ticket", result.message)
 
+    def test_repair_allows_restart_when_a_job_is_stuck_deleting(self):
+        before = replace(self.before, jobs=(self.deleting,))
+        self.assertTrue(before.allows(Action.REPAIR, "Caja"))
+        self.backend.read.return_value = before
+        result = maintain(self.backend, before, Action.REPAIR, "Caja")
+        self.assertTrue(result.warning)
+        self.backend.restart.assert_called_once()
+
     def test_no_false_success_when_job_is_still_there_or_printer_was_removed(self):
         for after in (self.before, replace(self.before, printers=("Oficina",), jobs=()),
                       QueueSnapshot(Service.STOPPED), replace(self.before, detail="Incompleta", jobs=())):
