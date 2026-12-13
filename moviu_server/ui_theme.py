@@ -128,6 +128,11 @@ def _symbol(name: str, color: str, size: int) -> Image.Image:
         line(3, 10, 12, 2, 21, 10, 21, 21, 15, 21, 15, 14, 9, 14, 9, 21, 3, 21, 3, 10)
     elif name == "activity":
         line(1, 12, 6, 12, 10, 3, 15, 21, 18, 12, 23, 12)
+    elif name == "queue":
+        box(3, 3, 21, 21)
+        for y in (8, 12, 16):
+            line(7, y, 9, y)
+            line(11, y, 17, y)
     elif name == "printers":
         box(6, 13, 18, 22)
         line(6, 17, 2, 17, 2, 8, 22, 8, 22, 17, 18, 17)
@@ -238,6 +243,8 @@ class DesktopTheme:
             ("InfoBadge.TLabel", 9, p.accent, p.tint, "bold"),
             ("InfoDot.TLabel", 9, p.accent, p.surface, "normal"),
             ("DangerDot.TLabel", 9, p.red, p.surface, "normal"),
+            ("QueueProblem.TLabel", 10, p.red, p.surface, "bold"),
+            ("QueueSuccess.TLabel", 10, p.green, p.surface, "bold"),
         ):
             style.configure(name, background=bg, foreground=color, font=(self.family, size, weight))
         style.configure("InfoBadge.TLabel", padding=(8, 4))
@@ -265,6 +272,18 @@ class DesktopTheme:
         style.configure("App.TFrame", background=p.background)
         style.configure("Surface.TFrame", background=p.surface)
         style.configure("Divider.TFrame", background=p.border)
+        style.configure(
+            "Queue.Treeview", background=p.surface, foreground=p.body, fieldbackground=p.surface,
+            font=(self.family, 10), rowheight=round(self.root.winfo_fpixels("24p")),
+            bordercolor=p.border, lightcolor=p.border, darkcolor=p.border,
+        )
+        style.configure(
+            "Queue.Treeview.Heading", font=(self.family, 9, "bold"), padding=(6, 7),
+            background=p.background, foreground=p.muted, bordercolor=p.border,
+            lightcolor=p.background, darkcolor=p.background, relief="flat",
+        )
+        style.map("Queue.Treeview.Heading", background=[("active", p.background)])
+        style.map("Queue.Treeview", background=[("selected", p.tint)])
         for name, fill, stroke in (("Card", p.surface, p.border), ("SelectedCard", p.tint, p.accent)):
             style.element_create(name, "image", self._rounded(fill, stroke, 14), border=15, padding=0)
             style.layout(f"{name}.TFrame", [(name, {"sticky": "nsew"})])

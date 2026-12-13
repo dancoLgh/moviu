@@ -47,6 +47,7 @@ from .network_access import (
     open_local_network_ports,
 )
 from .logging_config import build_uvicorn_log_config
+from .queue_ui import QueueMonitor
 from .resources import APP_ICON_ICO_PATH, load_app_icon
 from .ui_theme import DesktopTheme, follow_background, style_text
 from .ui_state import (
@@ -569,6 +570,7 @@ class DesktopApp:
             page = ttk.Frame(center)
             self.pages[destination] = page
 
+        self.queue_monitor = QueueMonitor(self.root, self.theme, self._queue_ui_callback)
         self._build_home_page(self.pages["home"])
         self._build_activity_page(self.pages["activity"])
         self._build_printers_page(self.pages["printers"])
@@ -625,9 +627,9 @@ class DesktopApp:
             ),
         )
         self.simple_shell.columnconfigure(0, weight=1)
-        self.simple_shell.rowconfigure(3, weight=1)
+        self.simple_shell.rowconfigure(4, weight=1)
         header = ttk.Frame(self.simple_shell)
-        header.grid(row=0, column=0, sticky="ew", pady=(0, 18))
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 12))
         ttk.Label(header, image=self._brand_icon, style="Simple.Brand.TLabel").pack(side=tk.LEFT)
         ttk.Label(header, text="moviu", style="Simple.Brand.TLabel").pack(
             side=tk.LEFT, padx=8
@@ -638,8 +640,8 @@ class DesktopApp:
         self._theme_picker(header)
         self.simple_action_btn = self._server_control(self.simple_shell, simple=True)
 
-        connection = self._card(self.simple_shell)
-        connection.grid(row=2, column=0, sticky="ew", pady=16)
+        connection = self._card(self.simple_shell, padding=(18, 12))
+        connection.grid(row=2, column=0, sticky="ew", pady=12)
         connection.columnconfigure(0, weight=1)
         self.simple_ip_var = tk.StringVar()
         self.simple_ip_port_var = tk.StringVar()
@@ -660,10 +662,11 @@ class DesktopApp:
         ttk.Label(connection, textvariable=self.simple_copy_status_var, style="Status.TLabel").grid(
             row=2, column=1, sticky="e"
         )
+        self.queue_monitor.add_summary(self.simple_shell, row=3)
         self._activity_summary(self.simple_shell, simple=True)
 
     def _server_control(self, page: ttk.Frame, *, simple: bool = False) -> ttk.Button:
-        card = self._card(page, padding=(24, 18))
+        card = self._card(page, padding=(24, 14 if simple else 18))
         card.grid(row=1 if simple else 0, column=0, columnspan=1 if simple else 2, sticky="ew")
         card.columnconfigure(1, weight=1)
         icon = ttk.Label(card)
@@ -680,7 +683,7 @@ class DesktopApp:
             command=self._toggle_simple_server,
         )
         if simple:
-            action.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(20, 0))
+            action.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(14, 0))
         else:
             action.grid(row=0, column=2, rowspan=2, sticky="e", padx=(12, 0))
         return action
@@ -737,7 +740,7 @@ class DesktopApp:
 
     def _build_home_page(self, page: ttk.Frame) -> None:
         page.columnconfigure((0, 1), weight=1, uniform="summary")
-        page.rowconfigure(2, weight=1)
+        page.rowconfigure(3, weight=1)
         self.main_action_btn = self._server_control(page)
         printer = self._card(page)
         printer.grid(row=1, column=0, sticky="nsew", padx=(0, 8), pady=16)
@@ -765,6 +768,7 @@ class DesktopApp:
         ttk.Entry(connection, textvariable=self.full_url_var, state="readonly").pack(fill=tk.X)
         self.copy_url_btn = ttk.Button(connection, text="Copiar URL", command=self._copy_api_url)
         self.copy_url_btn.pack(anchor="w", pady=(12, 0))
+        self.queue_monitor.add_summary(page, row=2, columnspan=2)
         self._activity_summary(page)
 
     def _summary_title(self, parent: ttk.Frame, title: str, destination: str) -> None:
@@ -781,7 +785,7 @@ class DesktopApp:
 
     def _activity_summary(self, page: ttk.Frame, *, simple: bool = False) -> None:
         card = self._card(page)
-        card.grid(row=3 if simple else 2, column=0, columnspan=1 if simple else 2, sticky="nsew")
+        card.grid(row=4 if simple else 3, column=0, columnspan=1 if simple else 2, sticky="nsew")
         card.columnconfigure(1, weight=1)
         ttk.Label(
             card, text="  Actividad reciente", style="CardTitle.TLabel",

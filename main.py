@@ -14,6 +14,7 @@ def packaged_self_test() -> int:
 
     from moviu_server.codes import render_barcode
     from moviu_server.documents import render_svg
+    from moviu_server.print_queue import local_backend
     from moviu_server.tickets import render_text, render_ticket
 
     ssl.create_default_context()
@@ -28,6 +29,13 @@ def packaged_self_test() -> int:
     }, 384)
     render_barcode({"type": "ean8", "value": "7791234"}, 384)
     render_svg('<svg viewBox="0 0 8 1"><rect width="4" height="1"/></svg>', 384)
+
+    # CUPS and the Windows spooler are optional at startup. Only probe a
+    # live queue when a packaging test has explicitly provided one.
+    backend = local_backend()
+    test_printer = os.environ.get("MOVIU_SELF_TEST_PRINTER")
+    if test_printer and test_printer not in backend.read().printers:
+        return 1
 
     marker_path = os.environ.get("MOVIU_SELF_TEST_FILE")
     marker_token = os.environ.get("MOVIU_SELF_TEST_TOKEN")
@@ -50,4 +58,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        from multiprocessing import freeze_support
+
+        freeze_support()
     main()

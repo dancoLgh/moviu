@@ -2,6 +2,9 @@ name: Publish release binaries
 
 on:
   push:
+    # Build and exercise both packages before a stable tag is created.
+    branches:
+      - "codex/release-v*"
     tags:
       - "v*"
   workflow_dispatch:
@@ -12,7 +15,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
@@ -45,13 +48,22 @@ jobs:
         shell: bash
         run: |
           expected_tag="v$(python -c 'from moviu_server.config import VERSION; print(VERSION.lstrip("v"))')"
-          if [[ "$RELEASE_TAG" != "$expected_tag" ]]; then
+          if [[ "${RELEASE_TAG#codex/release-}" != "$expected_tag" ]]; then
             echo "Release tag $RELEASE_TAG does not match application version $expected_tag"
             exit 1
           fi
 
       - name: Run tests
         run: xvfb-run -a python -m unittest discover -s tests -v
+
+      - name: Exercise isolated Linux print queues
+        timeout-minutes: 5
+        run: |
+          if ! command -v cupsd || ! command -v lpadmin; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends cups-daemon cups-client
+          fi
+          python -m tests.smoke_cups_queue
 
   build:
     needs: test
@@ -88,6 +100,7 @@ jobs:
           tests.test_app_update tests.test_updater tests.test_main
           tests.test_codes tests.test_labels tests.test_documents tests.test_tickets
           tests.test_escpos tests.test_api_pdf_orientation tests.test_print_formats
+          tests.test_print_queue tests.test_windows_queue tests.test_queue_ui
           tests.test_system_printer_orientation tests.test_system_printer_raw -v
 
       - name: Build executable
@@ -105,6 +118,11 @@ jobs:
           if ($process.ExitCode -ne 0) {
             throw "Packaged executable self-test failed with exit code $($process.ExitCode)"
           }
+
+      - name: Verify Windows print queue and service recovery
+        if: runner.os == 'Windows'
+        timeout-minutes: 4
+        run: python -m tests.smoke_windows_queue dist/MoviuPrintServer.exe
 
       - name: Verify Windows executable replacement and restart
         if: runner.os == 'Windows'
@@ -140,6 +158,9 @@ jobs:
           retention-days: 1
 
   publish:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
     needs: build
     runs-on: ubuntu-22.04
     steps:

@@ -2,6 +2,14 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [1.12.0] - 2026-12-12
+
+### Cola de impresión
+- En modo fácil y avanzado, **Inicio** muestra los trabajos pendientes y los errores de Windows o de CUPS en Linux. Pulsa **Revisar cola** para ver los documentos y la impresora afectada.
+- Puedes quitar solo los trabajos con error, vaciar una cola o todas y reiniciar el servicio de impresión. Si la impresión se traba, **Limpiar y reiniciar** reúne los dos pasos.
+- Moviu pide confirmación y conserva los trabajos que llegan después. El reinicio afecta a todas las impresoras del equipo y puede requerir permisos de administrador.
+- El monitor es local. Los envíos directos por TCP y las simulaciones quedan fuera de la cola del sistema.
+
 ## [1.11.0] - 2026-12-12
 
 ### Nuevos formatos

@@ -170,6 +170,18 @@ Para configurar dos equipos desde el inicio, consulta [Imprimir desde otro equip
 
 Las plantillas abren el **Modo fácil**. Desde allí puedes iniciar o detener el servidor, copiar la IP con o sin puerto y consultar la actividad reciente. Para guardar otra vista inicial, pulsa **Modo avanzado**, elige una opción en **Configuración → Inicio → Al abrir Moviu** y pulsa **Guardar cambios**. Las instalaciones anteriores conservan el modo avanzado al actualizar.
 
+## Cola de impresión
+
+En **Modo fácil** o en **Inicio** del modo avanzado, abre **Ver cola**. Si hay un problema, el botón cambia a **Revisar cola**. Moviu actualiza la lista mientras la tienes abierta. Puedes elegir una impresora o **Todas las impresoras**.
+
+1. Si falta papel, la impresora está desconectada o está en pausa, resuelve primero ese problema. Es posible que los documentos se impriman al hacerlo.
+2. Si ves un trabajo **Con error**, usa **Eliminar con error** para conservar los demás. **Vaciar cola** también cancela los documentos en espera o en impresión.
+3. Si la cola sigue bloqueada, **Limpiar y reiniciar** cancela los trabajos de la selección y reinicia el servicio del equipo. Usa **Reiniciar servicio** para reiniciarlo sin solicitar cancelaciones.
+
+Revisa la cantidad y la impresora antes de confirmar. La cancelación puede afectar a otras personas y no se puede deshacer. Los trabajos que llegan después se conservan. El reinicio afecta a todas las impresoras locales, incluso si eliges una sola. El sistema puede pedir permiso de administrador. Espera a que se actualice la lista antes de reenviar un documento.
+
+El monitor consulta el servicio de impresión de Windows o el servidor CUPS local de Linux. En Linux necesitas CUPS y `libcups.so.2` para ver las colas. El reinicio depende del gestor de servicios y de los permisos del equipo. Las simulaciones y los envíos por TCP directo no usan la cola del sistema. El monitor solo se controla desde la aplicación de escritorio.
+
 ## Apariencia
 
 El selector de la barra superior está disponible en ambos modos. También puedes usar **Modo avanzado → Configuración → Apariencia**.

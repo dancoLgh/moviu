@@ -75,7 +75,7 @@ En **Modo fácil** puedes iniciar o detener el servidor, copiar la IP con o sin 
 
 | Sección | Qué puedes hacer |
 |---|---|
-| **Inicio** | Consultar el estado e iniciar o detener el servidor. |
+| **Inicio** | Iniciar o detener el servidor y revisar la cola de impresión. |
 | **Actividad** | Revisar los registros y abrir las simulaciones. |
 | **Impresoras** | Configurar el destino, el papel, el corte y el puente USB. |
 | **Conexión** | Configurar la red, la API key, los certificados y el firewall. |
@@ -85,6 +85,8 @@ En **Modo fácil** puedes iniciar o detener el servidor, copiar la IP con o sin 
 El botón **Modo fácil** permite volver. Para guardar la vista inicial, ve a **Configuración → Inicio → Al abrir Moviu**. Odoo y ChePos abren el modo fácil. Las instalaciones anteriores conservan el modo avanzado al actualizar.
 
 La aplicación y la [web de Moviu](https://dancolgh.github.io/moviu/) siguen el tema del sistema por defecto. Elige **Claro** u **Oscuro** en la barra superior para fijar el tema y **Sistema** para volver al cambio automático. La aplicación y cada navegador recuerdan su elección por separado.
+
+Si se traba la impresión, abre **Cola de impresión** en cualquiera de los dos modos. Puedes [quitar solo los trabajos con error o limpiar y reiniciar el servicio](docs/INSTALLATION.md#cola-de-impresión) en Windows y en Linux con CUPS.
 
 ## Modos de impresión
 
@@ -164,11 +166,11 @@ python -m unittest discover -s tests
 
 ## Publicar una versión
 
-Para publicar, actualiza `VERSION` en `moviu_server/config.py`, `CHANGELOG.md`, `site/index.html` y `site/version.txt`. Usa la misma versión en la etiqueta de Git.
+Para publicar, actualiza `VERSION` en `moviu_server/config.py`, `CHANGELOG.md`, `site/index.html` y `site/version.txt`. Una rama como `codex/release-v1.12.0` permite probar los dos ejecutables sin publicarlos. Usa la misma versión en la etiqueta de Git.
 
 ```bash
-git tag v1.11.0
-git push origin v1.11.0
+git tag v1.12.0
+git push origin v1.12.0
 ```
 
 GitHub Actions ejecuta las pruebas, compila Windows y Linux, genera las notas de la release y publica ambos binarios. Si alguna prueba o compilacion falla, la release no se crea.
