@@ -8,7 +8,22 @@ from moviu_server.config import AppConfig
 from moviu_server.configuration_templates import build_template_config
 from moviu_server.server import create_api
 from moviu_server.usb_bridge import UsbBridgeController
-from tcp_usb_bridge.printer_bridge import PrinterServer
+from tcp_usb_bridge.printer_bridge import PrinterServer, list_printers
+
+
+class BridgeDiscoveryTests(unittest.TestCase):
+    @patch("tcp_usb_bridge.printer_bridge.win32print", None)
+    def test_no_false_windows_only_warning_on_linux(self):
+        with self.assertNoLogs("tcp_usb_bridge.printer_bridge", level="WARNING"):
+            self.assertEqual(list_printers(), [])
+
+    @patch("tcp_usb_bridge.printer_bridge.win32print")
+    def test_name_lookup_includes_connections_without_opening_queues(self, spooler):
+        spooler.PRINTER_ENUM_LOCAL = 2
+        spooler.PRINTER_ENUM_CONNECTIONS = 4
+        spooler.EnumPrinters.return_value = ({"pPrinterName": "Caja"}, {"pPrinterName": r"\\office\printer"})
+        self.assertEqual(list_printers(), ["Caja", r"\\office\printer"])
+        spooler.EnumPrinters.assert_called_once_with(6, None, 4)
 
 
 class UsbBridgeBindingTests(unittest.TestCase):

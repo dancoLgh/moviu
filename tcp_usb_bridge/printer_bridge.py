@@ -21,12 +21,13 @@ _WRITE_LOCK = threading.Lock()
 def list_printers() -> List[str]:
     """Return installed printer names (Windows only)."""
     if win32print is None:
-        logger.warning("Listar impresoras solo esta disponible en Windows.")
         return []
 
     flags = win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS
-    printers = win32print.EnumPrinters(flags)
-    return [printer[2] for printer in printers]
+    # The desktop calls this at startup, before the user can repair a stuck
+    # queue. Level 4 reads registered names without opening each printer.
+    printers = win32print.EnumPrinters(flags, None, 4)
+    return [printer["pPrinterName"] for printer in printers if printer["pPrinterName"]]
 
 
 def printer_exists(printer_name: str) -> bool:

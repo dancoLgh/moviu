@@ -37,10 +37,10 @@ def smoke_test(binary: Path) -> None:
             $driver = Get-PrinterDriver | Sort-Object Name | Select-Object -First 1
         }
         if (-not $driver) { throw 'No local printer driver on runner' }
-        $port = Join-Path $env:TEMP "$name.prn"
-        Add-PrinterPort -Name $port
+        $port = (Get-PrinterPort | Where-Object Name -eq 'LPT1:').Name
+        if (-not $port) { $port = 'FILE:' }
         Add-Printer -Name $name -DriverName $driver.Name -PortName $port
-        Write-Output "Local test printer with driver $($driver.Name)"
+        Write-Output "Paused local test printer with driver $($driver.Name) on $port"
     """)
     try:
         def submit(title, pause=False):
@@ -48,12 +48,12 @@ def smoke_test(binary: Path) -> None:
             try:
                 if pause:
                     win32print.SetPrinter(handle, 0, None, win32print.PRINTER_CONTROL_PAUSE)
+                assert win32print.GetPrinter(handle, 6)["Status"] & 1
                 job_id = win32print.StartDocPrinter(handle, 1, (title, "", "RAW"))
                 win32print.StartPagePrinter(handle)
                 data = b"Moviu\r\n\f"
                 assert win32print.WritePrinter(handle, data) == len(data)
                 win32print.EndPagePrinter(handle)
-                win32print.SetJob(handle, job_id, 0, None, win32print.JOB_CONTROL_PAUSE)
                 win32print.EndDocPrinter(handle)
                 states = [(job["JobId"], job["Status"]) for job in win32print.EnumJobs(handle, 0, 10, 1)]
                 print("Submitted job", job_id, "and observed native job IDs and flags", states, flush=True)
@@ -74,7 +74,8 @@ def smoke_test(binary: Path) -> None:
         assert name in before.problems, before
         subprocess.run([str(binary), "--self-test"], check=True, env=env, timeout=50)
         second = submit("Ticket 002")
-        maintain(backend, before, Action.CLEAR, name)
+        clear = maintain(backend, before, Action.CLEAR, name)
+        print("Clear result", clear.message, flush=True)
         for _ in range(10):
             current = backend.read()
             if [j.number for j in current.visible(name)] == [second]:
@@ -87,11 +88,7 @@ def smoke_test(binary: Path) -> None:
         assert not result.snapshot.visible(name) and not result.warning, result
         print("Windows queue, packaged monitor, scope, new jobs, cleanup and spooler restart passed.")
     finally:
-        powershell("""
-            Remove-Printer -Name $name
-            $port = Join-Path $env:TEMP "$name.prn"
-            Remove-PrinterPort -Name $port
-        """)
+        powershell("Remove-Printer -Name $name")
 
 
 if __name__ == "__main__":

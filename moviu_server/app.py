@@ -1688,7 +1688,8 @@ class DesktopApp:
         if not initial and not self.available_printers:
             messagebox.showwarning(
                 "Impresoras",
-                "No se encontraron impresoras USB. Este listado solo está disponible en Windows.",
+                "No se encontraron impresoras para el puente USB." if sys.platform == "win32"
+                else "El puente USB requiere Windows. Puedes ver la cola de Linux en Inicio.",
             )
         if not initial:
             self.save_settings(notify=False, restart_running=False)

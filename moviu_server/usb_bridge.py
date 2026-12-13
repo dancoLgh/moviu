@@ -11,13 +11,11 @@ logger = logging.getLogger(__name__)
 
 
 def discover_printers() -> List[str]:
-    """Return installed printers, logging a friendly message when none are found."""
+    """Return printers supported by the Windows USB bridge."""
 
     printers = list_printers()
     if not printers:
-        logger.info(
-            "No se detectaron impresoras USB. En Windows se listarán las instaladas en el sistema."
-        )
+        logger.debug("No hay impresoras disponibles para el puente USB.")
     return printers
 
 
