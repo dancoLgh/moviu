@@ -101,6 +101,7 @@ jobs:
           tests.test_codes tests.test_labels tests.test_documents tests.test_tickets
           tests.test_escpos tests.test_api_pdf_orientation tests.test_print_formats
           tests.test_print_queue tests.test_windows_queue tests.test_queue_ui
+          tests.test_simulations_folder
           tests.test_system_printer_orientation tests.test_system_printer_raw -v
 
       - name: Build executable

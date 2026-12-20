@@ -2,6 +2,12 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [1.12.1] - 2026-12-20
+
+### Simulaciones
+- En **Impresoras → Papel y corte**, pulsa **Abrir carpeta** junto a **Simular impresión** para revisar los trabajos guardados. El acceso funciona aunque la simulación esté desactivada.
+- **Actividad → Abrir simulaciones** sigue disponible. Si el sistema no puede crear o abrir la carpeta, Moviu muestra su ubicación.
+
 ## [1.12.0] - 2026-12-12
 
 ### Cola de impresión

@@ -166,6 +166,15 @@ Para configurar dos equipos desde el inicio, consulta [Imprimir desde otro equip
 3. Si hace falta, pulsa **Habilitar acceso en la red local** en **Conexión → Firewall**.
 4. Instala la CA en cada dispositivo cliente desde `http://<IP-del-equipo-Moviu>:9001/certificado` y utiliza la URL HTTPS; envía `X-API-Key` solo si elegiste el modo con clave.
 
+## Carpeta de simulaciones
+
+En **Modo avanzado → Impresoras → Papel y corte**, pulsa **Abrir carpeta** junto a **Simular impresión**. También puedes usar **Actividad → Abrir simulaciones**. Ambos accesos funcionan aunque la simulación esté desactivada y crean la carpeta si todavía no existe.
+
+Los archivos están en el equipo que ejecuta Moviu, dentro del perfil del usuario que inició la aplicación.
+
+- En Windows, pulsa **Win + R**, pega `%USERPROFILE%\.moviu_printer\simulated_jobs` y pulsa **Enter**.
+- En Linux, abre `~/.moviu_printer/simulated_jobs` en el gestor de archivos.
+
 ## Modo fácil
 
 Las plantillas abren el **Modo fácil**. Desde allí puedes iniciar o detener el servidor, copiar la IP con o sin puerto y consultar la actividad reciente. Para guardar otra vista inicial, pulsa **Modo avanzado**, elige una opción en **Configuración → Inicio → Al abrir Moviu** y pulsa **Guardar cambios**. Las instalaciones anteriores conservan el modo avanzado al actualizar.

@@ -128,6 +128,9 @@ def _symbol(name: str, color: str, size: int) -> Image.Image:
         line(3, 10, 12, 2, 21, 10, 21, 21, 15, 21, 15, 14, 9, 14, 9, 21, 3, 21, 3, 10)
     elif name == "activity":
         line(1, 12, 6, 12, 10, 3, 15, 21, 18, 12, 23, 12)
+    elif name == "folder":
+        line(3, 19, 3, 5, 9, 5, 12, 8, 21, 8, 21, 19, 3, 19)
+        line(3, 10, 21, 10)
     elif name == "queue":
         box(3, 3, 21, 21)
         for y in (8, 12, 16):

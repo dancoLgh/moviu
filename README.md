@@ -77,7 +77,7 @@ En **Modo fácil** puedes iniciar o detener el servidor, copiar la IP con o sin 
 |---|---|
 | **Inicio** | Iniciar o detener el servidor y revisar la cola de impresión. |
 | **Actividad** | Revisar los registros y abrir las simulaciones. |
-| **Impresoras** | Configurar el destino, el papel, el corte y el puente USB. |
+| **Impresoras** | Configurar el destino, el papel, el corte y el puente USB. Abrir la carpeta de simulaciones. |
 | **Conexión** | Configurar la red, la API key, los certificados y el firewall. |
 | **Configuración** | Elegir la vista inicial y el tema, repetir el asistente de plantillas y buscar actualizaciones. |
 | **Ayuda** | Conectar una impresora, preparar los equipos cliente y abrir ejemplos de impresión. |
@@ -166,11 +166,11 @@ python -m unittest discover -s tests
 
 ## Publicar una versión
 
-Para publicar, actualiza `VERSION` en `moviu_server/config.py`, `CHANGELOG.md`, `site/index.html` y `site/version.txt`. Una rama como `codex/release-v1.12.0` permite probar los dos ejecutables sin publicarlos. Usa la misma versión en la etiqueta de Git.
+Para publicar, actualiza `VERSION` en `moviu_server/config.py`, `CHANGELOG.md`, `site/index.html` y `site/version.txt`. Una rama como `codex/release-v1.12.1` permite probar los dos ejecutables sin publicarlos. Usa la misma versión en la etiqueta de Git.
 
 ```bash
-git tag v1.12.0
-git push origin v1.12.0
+git tag v1.12.1
+git push origin v1.12.1
 ```
 
 GitHub Actions ejecuta las pruebas, compila Windows y Linux, genera las notas de la release y publica ambos binarios. Si alguna prueba o compilacion falla, la release no se crea.

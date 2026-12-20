@@ -2,7 +2,7 @@
 
 ## Resumen rápido
 
-Moviu 1.12.0 recibe trabajos por HTTPS. Consulta `GET /api/formats` para saber qué admite el servidor y envía el trabajo a `POST /api/print` como JSON. Empieza con `"simulate": true` para revisar el resultado sin imprimir.
+Moviu 1.12.1 recibe trabajos por HTTPS. Consulta `GET /api/formats` para saber qué admite el servidor y envía el trabajo a `POST /api/print` como JSON. Empieza con `"simulate": true` para revisar el resultado sin imprimir.
 
 | Necesidad | Modo |
 |---|---|
@@ -126,7 +126,7 @@ curl --cacert "$HOME/.moviu_printer/ca_cert.pem" \
 
 ```json
 {
-  "version": "1.12.0",
+  "version": "1.12.1",
   "modes": [
     "html", "image", "pdf", "raw", "raw_text", "zpl", "hybrid",
     "text", "ticket", "svg", "qr", "barcode", "tspl", "epl", "cpcl"
@@ -164,7 +164,7 @@ El descubrimiento por mDNS está disponible cuando el alcance es **Red local**, 
       "name": "Moviu Print Server._moviu-print._tcp.local.",
       "port": 9000,
       "addresses": ["192.168.1.156"],
-      "properties": {"version": "1.12.0", "api_version": "1.0", "protocol": "https"}
+      "properties": {"version": "1.12.1", "api_version": "1.0", "protocol": "https"}
     }
   ],
   "count": 1

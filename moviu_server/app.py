@@ -895,9 +895,15 @@ class DesktopApp:
             paper, textvariable=self.cut_margin_lines_var, from_=0, to=20, width=5
         ).grid(row=2, column=1, sticky="ew", padx=(0, 8), pady=5)
         ttk.Label(paper, text="líneas", style="Muted.TLabel").grid(row=2, column=2, sticky="e")
+        simulation = ttk.Frame(paper, style="Surface.TFrame")
+        simulation.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(10, 0))
         ttk.Checkbutton(
-            paper, text="Simular impresión", variable=self.simulate_var
-        ).grid(row=3, column=0, columnspan=3, sticky="w", pady=(10, 0))
+            simulation, text="Simular impresión", variable=self.simulate_var
+        ).pack(side=tk.LEFT)
+        ttk.Button(
+            simulation, text="Abrir carpeta", style="Link.TButton", command=self.open_simulations,
+            image=self.theme.icon("folder", size=16), compound=tk.LEFT,
+        ).pack(side=tk.RIGHT, padx=(8, 0))
 
         bridge = self._section(
             right, "Puente USB",
@@ -1049,7 +1055,7 @@ class DesktopApp:
             ("De red", "Indica la IP de la impresora y el puerto TCP, normalmente 9100."),
             ("USB", "Elige la impresora de Windows en el puente USB. "
                     "Usa 127.0.0.1 y el puerto del puente."),
-            ("Simulación", "Activa Simular impresión y abre las vistas previas en Actividad."),
+            ("Simulación", "En Impresoras, pulsa Abrir carpeta junto a Simular impresión para ver los archivos."),
         ):
             ttk.Label(printer, text=label, style="BodyStrong.TLabel").pack(anchor="w", pady=(18, 4))
             ttk.Label(printer, text=hint, style="Muted.TLabel", wraplength=320).pack(anchor="w")
@@ -2076,22 +2082,26 @@ class DesktopApp:
         )
 
     def open_simulations(self) -> None:
+        # Some file managers keep xdg-open running until the window closes.
+        threading.Thread(target=self._open_simulations_folder, daemon=True).start()
+
+    def _open_simulations_folder(self) -> None:
         sims = CONFIG_DIR / "simulated_jobs"
-        sims.mkdir(parents=True, exist_ok=True)
-        logging.info("Abriendo carpeta de simulaciones: %s", sims)
         try:
+            sims.mkdir(parents=True, exist_ok=True)
+            logging.info("Abriendo carpeta de simulaciones: %s", sims)
             if os.name == "nt":
                 os.startfile(sims)  # type: ignore[attr-defined]
-            elif sys.platform == "darwin":
-                subprocess.run(["open", str(sims)], check=False)
             else:
-                subprocess.run(["xdg-open", str(sims)], check=False)
-        except Exception as exc:  # noqa: BLE001
+                opener = "open" if sys.platform == "darwin" else "xdg-open"
+                env = os.environ.copy()
+                if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
+                    env["LD_LIBRARY_PATH"] = env.get("LD_LIBRARY_PATH_ORIG", "")
+                subprocess.run([opener, str(sims)], check=True, env=env)
+        except (OSError, subprocess.SubprocessError) as exc:
             logging.error("No se pudo abrir la carpeta de simulaciones: %s", exc)
-            messagebox.showerror(
-                "Simulaciones",
-                f"No se pudo abrir la carpeta de simulaciones:\n{sims}\n\n{exc}",
-            )
+            message = f"No se pudo abrir la carpeta de simulaciones:\n{sims}\n\n{exc}"
+            self._queue_ui_callback(lambda: messagebox.showerror("Simulaciones", message))
 
     def run(self) -> None:
         self.root.mainloop()
